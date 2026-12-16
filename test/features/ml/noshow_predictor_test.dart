@@ -1,0 +1,118 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/booking.dart';
+import 'package:meeting_room_booking/features/ml/services/noshow_predictor.dart';
+
+import '../../helpers/test_helpers.dart';
+
+DateTime _nextWeekdayAt({
+  required int weekday,
+  required int hour,
+  required int minDaysAhead,
+}) {
+  final base = DateTime.now().add(Duration(days: minDaysAhead));
+  var candidate = DateTime(base.year, base.month, base.day, hour, 0);
+  while (candidate.weekday != weekday) {
+    candidate = candidate.add(const Duration(days: 1));
+  }
+  return candidate;
+}
+
+void main() {
+  late LocalDatabase localDb;
+  late NoShowPredictor predictor;
+
+  setUp(() {
+    localDb = testLocalDatabase();
+    predictor = NoShowPredictor(localDatabase: localDb);
+  });
+
+  tearDown(() async {
+    await localDb.close();
+  });
+
+  group('NoShowPredictor', () {
+    test('returns default medium risk 50 when user is missing (empty history)',
+        () async {
+      final booking = aBooking(userId: 'unknown-user');
+
+      final risk = await predictor.predictRisk(booking);
+
+      expect(risk.riskScore, 50);
+      expect(risk.riskLevel, 'MEDIUM');
+      expect(risk.factors, ['User information not available']);
+      expect(risk.recommendation, 'Use standard reminders');
+    });
+
+    test('computes deterministic low risk for clean history and morning slot',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'r-1'));
+      await localDb.upsertUser(anAppUser(id: 'u-low'));
+
+      // Wednesday 10:00, 10-16h from now? Use a Wednesday > 10 days? No, use 12h
+      // or use a Wednesday > 7 days for deterministic 20 + 0 + 0 + 0 = 20.
+      final wedMorning = _nextWeekdayAt(
+        weekday: DateTime.wednesday,
+        hour: 10,
+        minDaysAhead: 10,
+      );
+      final risk = await predictor.predictRisk(
+        aBooking(
+          id: 'b-low',
+          roomId: 'r-1',
+          userId: 'u-low',
+          startTime: wedMorning,
+          endTime: wedMorning.add(const Duration(hours: 1)),
+        ),
+      );
+
+      // 0 (no past history) + 20 (>7d advance) + 0 (9..11h) + 0 (Wed) + 0 (60m)
+      expect(risk.riskScore, 20);
+      expect(risk.riskLevel, 'VERY LOW');
+      expect(risk.isHighRisk, isFalse);
+      expect(predictor.isHighRisk(risk.riskScore), isFalse);
+    });
+
+    test(
+        'computes deterministic high risk 100 for historical no-shows + Friday evening long meeting',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'r-1'));
+      await localDb.upsertUser(anAppUser(id: 'u-high'));
+      final past = DateTime.now().subtract(const Duration(days: 5));
+      await localDb.upsertBooking(
+        aBooking(
+          id: 'b-past-noshow',
+          roomId: 'r-1',
+          userId: 'u-high',
+          startTime: past,
+          endTime: past.add(const Duration(hours: 1)),
+          status: BookingStatus.confirmed,
+          metadata: const {'checkedIn': false},
+        ),
+      );
+
+      final fridayEvening = _nextWeekdayAt(
+        weekday: DateTime.friday,
+        hour: 18,
+        minDaysAhead: 10,
+      );
+      final risk = await predictor.predictRisk(
+        aBooking(
+          id: 'b-high',
+          roomId: 'r-1',
+          userId: 'u-high',
+          startTime: fridayEvening,
+          endTime: fridayEvening.add(const Duration(hours: 4)),
+        ),
+      );
+
+      // 40 (100% past no-show) + 20 (>7d) + 15 (>=17h) + 15 (Friday) + 10 (>3h) = 100
+      expect(risk.riskScore, 100);
+      expect(risk.riskLevel, 'HIGH');
+      expect(risk.isHighRisk, isTrue);
+      expect(risk.factors, contains(contains('High historical no-show rate')));
+      expect(risk.factors, contains('Friday booking'));
+      expect(risk.factors, contains('Late day time slot'));
+    });
+  });
+}

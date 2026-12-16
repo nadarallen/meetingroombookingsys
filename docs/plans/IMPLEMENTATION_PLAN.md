@@ -193,7 +193,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - `ThemeNotifier`: `load reads prefs`, `toggle persists`.
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M1-06 Services: ML helpers, AI chat, directions
+### [x] M1-06 Services: ML helpers, AI chat, directions
 - Requirements: QT-3, CI-6.
 - Files (owned): `test/features/ml/*_test.dart`, `test/shared/services/ai/ai_chat_service_test.dart`, `test/features/maps/directions_api_service_test.dart`.
 - Unit tests:
