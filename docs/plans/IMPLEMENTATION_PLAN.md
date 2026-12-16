@@ -79,7 +79,7 @@ User-only tasks (never done by Antigravity):
 
 # M0: Baseline
 
-### [ ] M0-01 Toolchain: make the release build work on this host (D6)
+### [x] M0-01 Toolchain: make the release build work on this host (D6)
 - Requirements: CI-1.
 - Files (owned): `android/settings.gradle.kts`, `android/gradle/wrapper/gradle-wrapper.properties`, `android/build.gradle.kts`, `android/app/build.gradle.kts` (only the Kotlin/Java target lines needed for the upgrade), `android/gradle.properties`, `analysis_options.yaml` (accept the excludes that `flutter pub get` added on its own), `pubspec.lock`.
 - Behaviour:
