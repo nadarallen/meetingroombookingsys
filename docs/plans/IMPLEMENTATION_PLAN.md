@@ -169,7 +169,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 - Edge cases: zero-length booking, a booking spanning midnight, UTC vs local timestamps (assert the current behaviour and document it).
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M1-04 FirestoreService and DatabaseSyncManager
+### [x] M1-04 FirestoreService and DatabaseSyncManager
 - Requirements: QT-3.
 - Files (owned): `test/core/database/firestore_service_test.dart`, `test/core/database/database_sync_manager_test.dart`.
 - Unit tests:
