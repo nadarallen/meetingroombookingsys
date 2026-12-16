@@ -110,7 +110,7 @@ User-only tasks (never done by Antigravity):
 - Behaviour: run `dart format .`. The commit is `style: M0-03 dart format (no code changes)`, and its body lists the file count.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST`. Running `git diff --stat -w --ignore-blank-lines` on the commit should show only whitespace-like changes, so spot-check 3 files.
 
-### [ ] M0-04 Licence
+### [x] M0-04 Licence
 - Requirements: DOC-3.
 - Files (owned): `LICENSE`.
 - Behaviour: the MIT text, "Copyright (c) 2025-2026 Allen Salmo" (D1).
