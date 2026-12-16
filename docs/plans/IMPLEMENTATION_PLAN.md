@@ -183,7 +183,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - `initialize(enableListeners:false) is idempotent`
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M1-05 View models and theme
+### [x] M1-05 View models and theme
 - Requirements: QT-3.
 - Files (owned): `test/features/auth/presentation/auth_view_model_test.dart`, `test/features/bookings/presentation/booking_view_model_test.dart`, `test/features/rooms/presentation/room_list_view_model_test.dart`, `test/core/theme/theme_notifier_test.dart`.
 - Unit tests:
