@@ -20,7 +20,6 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
   4. Brief Antigravity for M0: "STOP after M0, do not push".
 - **Blockers:**
   - Pending user approval.
-  - M3-02 BLOCKED on D2.
   - Local APK build blocked on M0-01 (D6).
 
 ## Board
@@ -33,7 +32,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M0 | Baseline: toolchain, analyzer, format, licence (M0-01..04) | implementation (Antigravity) | see the plan | todo | — |
 | M1 | Tests: unit, widget, integration, coverage (M1-01..08) | implementation | test/**, integration_test/**, tool/**, seams listed | todo | — |
 | M2 | CI and secret scan (M2-01..02) | implementation | .github/**, tool/** | todo | — |
-| M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | todo (M3-02 blocked on D2) | — |
+| M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | todo (D2 = yes) | — |
 | M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | todo | — |
 | M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | todo | — |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
@@ -42,7 +41,7 @@ Status values: todo · in progress · review · done · blocked · pending user 
 
 ## Open decisions (from the plan)
 - D1 licence (default MIT)
-- **D2 security fix (blocked; recommended yes)**
+- **D2 security fix: ANSWERED YES (user, 2026-12-16)**
 - D3 billing plan (the user checks)
 - D4 restrict the API key (user action; no history rewrite)
 - D5 no Maps key in the release

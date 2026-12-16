@@ -44,7 +44,7 @@ Work **milestone by milestone, task by task, in the order below**. Do not start 
 | ID | Question | Affects | Default until answered |
 |---|---|---|---|
 | D1 | Licence? | M0-04 | **MIT**, copyright "Allen Salmo" (the name in the existing commits) unless the user says otherwise |
-| D2 | Fix the admin self-registration and harden `firestore.rules` (security review F2)? This changes existing behaviour. | M3-02, the public release | **BLOCKED until answered.** Strongly recommended: yes. M4-03 (first public release) needs D2 answered either way. If the answer is no, the README must state the issue in its limitations. |
+| D2 | Fix the admin self-registration and harden `firestore.rules` (security review F2)? This changes existing behaviour. | M3-02, the public release | **ANSWERED (user, 2026-12-16): YES, fix it.** M3-02 is unblocked. The user deploys the rules (U-6). M4-03 (first public release) needs D2 answered either way. If the answer is no, the README must state the issue in its limitations. |
 | D3 | Is the Firebase project on Spark (free) or Blaze? | the risk register | Assume Spark. The user checks (U-3). If it's Blaze, set a budget alert or downgrade, since no functions are deployed. |
 | D4 | Restrict the Firebase Android API key (F1)? | SECURITY.md | Yes, as a user action (U-4). **No history rewrite, no remote change.** |
 | D5 | Ship a Maps API key in the release APK? | M4, README | **No.** The Maps SDK needs a Cloud billing account (free-tier rule). The map screen stays unconfigured in the release, and the README explains how to add your own restricted key. |
