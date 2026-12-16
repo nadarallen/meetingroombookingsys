@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Security notice:** Never hard-code keys (Method 2 below). Keys passed with `--dart-define` are compiled into the app binary and are extractable from APKs. Never pass `OPENAI_API_KEY`, `GEMINI_API_KEY`, or a Maps key into release or shared builds; for local development only, use `--dart-define` with your own restricted key.
+
 # API Keys Setup Guide
 
 ## 🔑 How to Configure Your API Keys

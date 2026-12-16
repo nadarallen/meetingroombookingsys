@@ -268,7 +268,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 
 # M3: Security
 
-### [ ] M3-01 SECURITY.md and the API-key banner
+### [x] M3-01 SECURITY.md and the API-key banner
 - Requirements: DOC-4, DOC-6, SEC-2, SEC-5.
 - Files (owned): `SECURITY.md`, `setup_api_keys.md` (**prepend** a banner; the rest stays verbatim).
 - Behaviour:
