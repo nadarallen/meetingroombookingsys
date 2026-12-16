@@ -3,24 +3,11 @@
 _Owner: coordinator. Read this first in every session. Detail goes in linked files, so keep this one short._
 
 ## Handoff
-- **Goal right now:** get the user's approval for the polish plan (ADR 0001 is Proposed; D1–D8 are open with defaults, and **D2 is the important one**). Then brief Antigravity for **M0 only**.
-- **Last verified state (2026-12-16, architect, on a scratch clone; the working tree was not modified):**
-  - The repo holds 2 commits (`c36a859`). The scaffold docs are uncommitted, and so is the scaffold edit to `.gitignore`.
-  - `flutter pub get` OK.
-  - `flutter analyze`: 49 issues (1 error in the unused `analytics_service.dart:47`, 7 warnings, 41 infos).
-  - `flutter test`: 1/1 pass.
-  - `dart format`: 24 files would change.
-  - `flutter build apk --release` **fails**: Android Studio's JBR is Java 25, and Gradle 8.12 doesn't support it (D6).
-  - Secret scan of all history: the only key-shaped string is the Firebase Android API key in `google-services.json`, which is public by design. There are no service-account keys, private keys, keystores or `sk-` keys.
-  - A **high**-severity finding: anyone can self-register as an admin, and the Firestore rules let any signed-in user write shared data (ARCHITECTURE §5, F2).
-- **Next action:**
-  1. The user answers D2 (the security fix) and confirms the defaults D1 and D3–D8.
-  2. Do the user tasks U-3 (billing plan) and U-4 (key restriction). These can happen any time, and they need no code.
-  3. Commit the docs.
-  4. Brief Antigravity for M0: "STOP after M0, do not push".
-- **Blockers:**
-  - Pending user approval.
-  - Local APK build blocked on M0-01 (D6).
+- **Goal right now:** M0 (baseline: toolchain, analyzer, format, licence) via Antigravity. **STOP after M0.**
+- **Decisions (user, 2026-12-16):** D2 = YES (fix admin self-registration, harden rules; user deploys, U-6). D6 = default (upgrade Gradle/AGP/Kotlin). D1 = MIT, holder "Allen Salmo". D3–D5, D7, D8 = documented defaults. ADR 0001 approved for the polish start.
+- **Last verified state (2026-12-16, architect, scratch clone):** `flutter analyze` 49 issues (1 error, 7 warnings, 41 infos); `flutter test` 1/1; `dart format` 24 files would change; `flutter build apk --release` fails (JBR 25 vs Gradle 8.12, D6). Secret scan: only the public Firebase Android key. High finding F2 (ARCHITECTURE §5).
+- **Next action:** Antigravity runs M0-01..04 in a worktree → coordinator verifies (analyze, test, format, privacy grep, owned paths) → qa-reviewer → ask the user before fast-forwarding `main`. Never push without the user's explicit OK (public repo).
+- **Blockers:** none known. Antigravity quota is shared with another thread; if exhausted, stop and report (no provider switch).
 
 ## Board
 
@@ -28,8 +15,8 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 |---|---|---|---|---|---|
 | T-001 | Requirements and brief | coordinator (architect draft) | docs/REQUIREMENTS.md, docs/PROJECT_BRIEF.md | review | drafted 2026-12-16 |
 | T-002 | Research and critique | researcher → critic | job repo docs/research/mobile-dotnet-project-ideas*.md | done | critique §6 row 1 |
-| T-003 | Architecture, security review, ADR, plan | architect | docs/ARCHITECTURE.md, docs/API_CONTRACTS.md, docs/decisions/, docs/plans/, AGENTS.md | pending user approval | ADR 0001 Proposed |
-| M0 | Baseline: toolchain, analyzer, format, licence (M0-01..04) | implementation (Antigravity) | see the plan | todo | — |
+| T-003 | Architecture, security review, ADR, plan | architect | docs/ARCHITECTURE.md, docs/API_CONTRACTS.md, docs/decisions/, docs/plans/, AGENTS.md | done | approved to start 2026-12-16 |
+| M0 | Baseline: toolchain, analyzer, format, licence (M0-01..04) | implementation (Antigravity) | see the plan | in progress | briefed 2026-12-16 |
 | M1 | Tests: unit, widget, integration, coverage (M1-01..08) | implementation | test/**, integration_test/**, tool/**, seams listed | todo | — |
 | M2 | CI and secret scan (M2-01..02) | implementation | .github/**, tool/** | todo | — |
 | M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | todo (D2 = yes) | — |
@@ -40,12 +27,12 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 Status values: todo · in progress · review · done · blocked · pending user approval
 
 ## Open decisions (from the plan)
-- D1 licence (default MIT)
+- D1 licence: MIT, "Allen Salmo" (default accepted)
 - **D2 security fix: ANSWERED YES (user, 2026-12-16)**
 - D3 billing plan (the user checks)
 - D4 restrict the API key (user action; no history rewrite)
 - D5 no Maps key in the release
-- D6 Gradle/AGP upgrade vs JDK 17
+- D6: upgrade Gradle/AGP/Kotlin (default accepted)
 - D7 leave the template functions
 - D8 keep the applicationId
 
