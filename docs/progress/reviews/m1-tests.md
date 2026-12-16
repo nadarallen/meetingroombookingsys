@@ -9,7 +9,7 @@
 
 ## 1. Acceptance Commands & Results
 
-All commands were executed directly in `~/.t3/worktrees/meetingroombookingsys/t3-5c6a9c0c-648c86ea757def4d`:
+All commands were executed directly in the M1 worktree:
 
 | Check | Command | Result | Details |
 |---|---|---|---|

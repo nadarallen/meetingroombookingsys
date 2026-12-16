@@ -3,11 +3,12 @@
 _Owner: coordinator. Read this first in every session. Detail goes in linked files, so keep this one short._
 
 ## Handoff
-- **Goal right now:** M1 (Tests: unit, widget, integration, coverage gate — M1-01..08) via Antigravity. **STOP after M1.**
-- **Decisions (user, 2026-12-16):** D2 = YES (fix admin self-registration, harden rules; user deploys, U-6). D6 = default (upgrade Gradle/AGP/Kotlin). D1 = MIT, holder "Allen Salmo". D3–D5, D7, D8 = documented defaults. ADR 0001 approved for the polish start.
-- **Last verified state (2026-12-16, Antigravity, M1-01..08):** `dart format --output=none --set-exit-if-changed .` 95 files (0 changed); `flutter analyze --no-fatal-infos` 0 errors, 0 warnings (41 pre-existing infos); `flutter test --coverage` 109/109 passed; `A-COV` covered-set gate PASSED at `80.9% (min 70)` (exit 0); `A-COV` overall gate PASSED at `42.6% (min 30)` (exit 0); `integration_test/app_flow_test.dart` UNVERIFIED (no Android emulator/supported device on host).
-- **Next action:** coordinator verifies (format, analyze, test, coverage gate, privacy grep, owned paths) → `qa-reviewer` (`docs/progress/reviews/m1-tests.md`) → ask the user before fast-forwarding `main`. Never push without the user's explicit OK (public repo).
-- **Blockers:** none (`integration_test/app_flow_test.dart` UNVERIFIED locally; no AVD/device).
+- **Goal right now:** security first: M3-01 and M3-02 (Antigravity), then M2 CI (including the `rules` job and the M3-03 step), then M4, M5.
+- **Decisions (user, 2026-12-16):** D2 = YES (fix admin self-registration, harden rules; user deploys, U-6). D6 = default. D1 = MIT, holder "Allen Salmo". D3–D5, D7, D8 = documented defaults. ADR 0001 approved. Antigravity HOLD lifted (explicit RESUME).
+- **Order change:** M3-01/02 run before M2 (user asked for security early); their `ci.yml` parts move into the M2 delegation.
+- **Last verified state (2026-12-16, coordinator, main = M0 + M1):** format 0 changed; analyze 0 errors/warnings (41 infos); `flutter test --coverage` 109/109; coverage covered set >= 70 and overall 42.6% (min 30). M1 QA review: PASS WITH NOTES (`reviews/m1-tests.md`). Integration test and M1 APK build UNVERIFIED (no device).
+- **Next action:** M3 delegation; push `main`.
+- **Blockers:** `git push origin main` was blocked by auto mode; needs the user's approval. CI does not exist until M2.
 
 ## Board
 
