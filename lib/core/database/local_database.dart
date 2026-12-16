@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -11,7 +12,14 @@ import 'models/booking.dart';
 import 'models/room.dart';
 
 class LocalDatabase {
-  LocalDatabase._();
+  LocalDatabase._() : _customPath = null;
+
+  @visibleForTesting
+  LocalDatabase.forTesting({
+    required DatabaseFactory factory,
+    String path = inMemoryDatabasePath,
+  })  : _factory = factory,
+        _customPath = path;
 
   static final LocalDatabase instance = LocalDatabase._();
 
@@ -26,6 +34,7 @@ class LocalDatabase {
   Database? _database;
   Completer<Database>? _opening;
   DatabaseFactory? _factory;
+  final String? _customPath;
 
   Future<Database> get database async {
     if (_database != null) {
@@ -40,10 +49,12 @@ class LocalDatabase {
     try {
       final factory = _ensureFactory();
       final dbPath = await _resolveDatabasePath(factory);
-      final directory = Directory(p.dirname(dbPath));
+      if (dbPath != inMemoryDatabasePath) {
+        final directory = Directory(p.dirname(dbPath));
 
-      // Ensure base directory exists (primarily for desktop / FFI).
-      await directory.create(recursive: true);
+        // Ensure base directory exists (primarily for desktop / FFI).
+        await directory.create(recursive: true);
+      }
 
       _database = await factory.openDatabase(
         dbPath,
@@ -51,6 +62,7 @@ class LocalDatabase {
           version: _schemaVersion,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
+          singleInstance: _customPath != inMemoryDatabasePath,
         ),
       );
       completer.complete(_database!);
@@ -88,6 +100,10 @@ class LocalDatabase {
   }
 
   Future<String> _resolveDatabasePath(DatabaseFactory factory) async {
+    final customPath = _customPath;
+    if (customPath != null) {
+      return customPath;
+    }
     if (factory == databaseFactoryFfi) {
       final basePath = await databaseFactoryFfi.getDatabasesPath();
       return p.join(basePath, _databaseName);

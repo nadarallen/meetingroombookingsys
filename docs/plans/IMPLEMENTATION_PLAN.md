@@ -123,7 +123,7 @@ User-only tasks (never done by Antigravity):
 
 Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/...`, helpers in `test/helpers/`, and `integration_test/app_flow_test.dart`. The existing `test/widget_test.dart` stays and keeps passing.
 
-### [ ] M1-01 Test dependencies, helpers and additive seams
+### [x] M1-01 Test dependencies, helpers and additive seams
 - Requirements: QT-7, QT-8.
 - Files (owned):
   - `pubspec.yaml` (dev_dependencies only)
