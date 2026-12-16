@@ -25,7 +25,8 @@ class _LoginPageState extends State<LoginPage> {
     if (!_controllersReady) {
       final auth = context.read<AuthViewModel>();
       _rememberMe = auth.rememberMe;
-      _emailController = TextEditingController(text: auth.rememberedEmail ?? '');
+      _emailController =
+          TextEditingController(text: auth.rememberedEmail ?? '');
       _controllersReady = true;
     }
   }
@@ -68,7 +69,8 @@ class _LoginPageState extends State<LoginPage> {
                     controller: _passwordController,
                     decoration: const InputDecoration(labelText: 'Password'),
                     obscureText: true,
-                    validator: (value) => Validators.minLength(value, 6, fieldName: 'Password'),
+                    validator: (value) =>
+                        Validators.minLength(value, 6, fieldName: 'Password'),
                     autofillHints: const [AutofillHints.password],
                   ),
                   Align(
@@ -87,7 +89,9 @@ class _LoginPageState extends State<LoginPage> {
                         : (value) async {
                             if (value == null) return;
                             setState(() => _rememberMe = value);
-                            await context.read<AuthViewModel>().setRememberMe(value);
+                            await context
+                                .read<AuthViewModel>()
+                                .setRememberMe(value);
                           },
                   ),
                   const SizedBox(height: 16),
@@ -117,7 +121,8 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   if (auth.errorMessage != null) ...[
                     const SizedBox(height: 12),
-                    Text(auth.errorMessage!, style: const TextStyle(color: Colors.red)),
+                    Text(auth.errorMessage!,
+                        style: const TextStyle(color: Colors.red)),
                   ],
                 ],
               ),
@@ -142,7 +147,8 @@ class _LoginPageState extends State<LoginPage> {
     if (!mounted) return;
     final message = auth.errorMessage ?? auth.infoMessage;
     if (message != null && (!success || auth.infoMessage != null)) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
       auth.clearMessages();
     }
   }
@@ -162,7 +168,8 @@ class _LoginPageState extends State<LoginPage> {
     if (!mounted) return;
     final message = auth.errorMessage ?? auth.infoMessage;
     if (message != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
       auth.clearMessages();
     }
 
@@ -171,4 +178,3 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 }
-

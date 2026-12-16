@@ -45,4 +45,3 @@ class AuthRemoteDataSource {
 
   String? currentUserId() => _auth.currentUser?.uid;
 }
-

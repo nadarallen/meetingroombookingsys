@@ -29,4 +29,3 @@ class RoomLocalDataSource {
     await batch.commit(noResult: true);
   }
 }
-

@@ -20,4 +20,3 @@ class AppLoading extends StatelessWidget {
     );
   }
 }
-

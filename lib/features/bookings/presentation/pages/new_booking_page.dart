@@ -66,7 +66,8 @@ class _NewBookingPageState extends State<NewBookingPage> {
       body: _loadingRooms
           ? const Center(child: CircularProgressIndicator())
           : _rooms.isEmpty
-              ? const Center(child: Text('Please add rooms before creating bookings.'))
+              ? const Center(
+                  child: Text('Please add rooms before creating bookings.'))
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Form(
@@ -84,12 +85,15 @@ class _NewBookingPageState extends State<NewBookingPage> {
                               .map(
                                 (room) => DropdownMenuItem<Room>(
                                   value: room,
-                                  child: Text('${room.name} • Capacity ${room.capacity}'),
+                                  child: Text(
+                                      '${room.name} • Capacity ${room.capacity}'),
                                 ),
                               )
                               .toList(),
-                          onChanged: (room) => setState(() => _selectedRoom = room),
-                          validator: (value) => value == null ? 'Select a room' : null,
+                          onChanged: (room) =>
+                              setState(() => _selectedRoom = room),
+                          validator: (value) =>
+                              value == null ? 'Select a room' : null,
                         ),
                         const SizedBox(height: 16),
                         TextFormField(
@@ -99,14 +103,17 @@ class _NewBookingPageState extends State<NewBookingPage> {
                             border: OutlineInputBorder(),
                           ),
                           validator: (value) =>
-                              (value == null || value.trim().isEmpty) ? 'Provide a title' : null,
+                              (value == null || value.trim().isEmpty)
+                                  ? 'Provide a title'
+                                  : null,
                         ),
                         const SizedBox(height: 16),
                         _DateTimeField(
                           label: 'Start',
                           value: _start,
                           onTap: () async {
-                            final picked = await _pickDateTime(context, _start ?? DateTime.now());
+                            final picked = await _pickDateTime(
+                                context, _start ?? DateTime.now());
                             if (picked != null) {
                               setState(() {
                                 _start = picked;
@@ -122,8 +129,8 @@ class _NewBookingPageState extends State<NewBookingPage> {
                           label: 'End',
                           value: _end,
                           onTap: () async {
-                            final picked =
-                                await _pickDateTime(context, _end ?? (_start ?? DateTime.now()));
+                            final picked = await _pickDateTime(
+                                context, _end ?? (_start ?? DateTime.now()));
                             if (picked != null) {
                               setState(() => _end = picked);
                             }
@@ -177,7 +184,9 @@ class _NewBookingPageState extends State<NewBookingPage> {
       start: start,
       end: end,
       title: _titleController.text.trim(),
-      notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
+      notes: _notesController.text.trim().isEmpty
+          ? null
+          : _notesController.text.trim(),
     );
 
     if (!context.mounted) return;
@@ -196,7 +205,8 @@ class _NewBookingPageState extends State<NewBookingPage> {
     }
   }
 
-  Future<DateTime?> _pickDateTime(BuildContext context, DateTime initial) async {
+  Future<DateTime?> _pickDateTime(
+      BuildContext context, DateTime initial) async {
     final date = await showDatePicker(
       context: context,
       initialDate: initial,

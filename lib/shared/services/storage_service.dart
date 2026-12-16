@@ -14,11 +14,13 @@ class StorageService {
     required Uint8List bytes,
     required String fileName,
   }) async {
-    final sanitizedName =
-        fileName.isEmpty ? 'room_${DateTime.now().millisecondsSinceEpoch}' : fileName;
+    final sanitizedName = fileName.isEmpty
+        ? 'room_${DateTime.now().millisecondsSinceEpoch}'
+        : fileName;
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final ref = _storage.ref().child('rooms/$roomId/$timestamp-$sanitizedName');
-    final metadata = SettableMetadata(contentType: _inferContentType(sanitizedName));
+    final metadata =
+        SettableMetadata(contentType: _inferContentType(sanitizedName));
     final task = await ref.putData(bytes, metadata);
     await task.ref.updateMetadata(metadata);
     return task.ref.getDownloadURL();

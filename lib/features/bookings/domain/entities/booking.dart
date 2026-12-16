@@ -13,4 +13,3 @@ class Booking {
     required this.end,
   });
 }
-

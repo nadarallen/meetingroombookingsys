@@ -4,4 +4,3 @@ class MapService {
   MapService._();
   static final instance = MapService._();
 }
-

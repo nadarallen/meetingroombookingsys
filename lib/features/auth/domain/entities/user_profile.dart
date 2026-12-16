@@ -35,7 +35,8 @@ class UserProfile {
     );
   }
 
-  factory UserProfile.fromMap(String uid, Map<String, dynamic> map, {String? email}) {
+  factory UserProfile.fromMap(String uid, Map<String, dynamic> map,
+      {String? email}) {
     final rawRole = map['role'];
     final normalizedRole = rawRole is String && rawRole.trim().isNotEmpty
         ? rawRole.trim().toLowerCase()

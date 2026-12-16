@@ -19,4 +19,3 @@ class RoomRepositoryImpl implements RoomRepository {
     }
   }
 }
-

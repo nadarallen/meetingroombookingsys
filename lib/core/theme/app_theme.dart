@@ -18,4 +18,3 @@ class AppTheme {
         appBarTheme: const AppBarTheme(centerTitle: true),
       );
 }
-

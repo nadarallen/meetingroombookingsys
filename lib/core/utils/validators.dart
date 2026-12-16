@@ -19,11 +19,11 @@ class Validators {
     return null;
   }
 
-  static String? minLength(String? value, int min, {String fieldName = 'Field'}) {
+  static String? minLength(String? value, int min,
+      {String fieldName = 'Field'}) {
     if (value == null || value.trim().length < min) {
       return '$fieldName must be at least $min characters';
     }
     return null;
   }
 }
-

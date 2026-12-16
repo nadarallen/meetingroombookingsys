@@ -56,4 +56,3 @@ class ThemeNotifier extends ChangeNotifier {
     };
   }
 }
-

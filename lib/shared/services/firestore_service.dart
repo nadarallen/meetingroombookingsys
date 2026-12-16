@@ -6,6 +6,6 @@ class FirestoreService {
 
   final _db = FirebaseFirestore.instance;
 
-  CollectionReference<Map<String, dynamic>> collection(String path) => _db.collection(path);
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _db.collection(path);
 }
-

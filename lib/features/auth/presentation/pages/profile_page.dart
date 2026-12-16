@@ -105,7 +105,9 @@ class _ProfilePageState extends State<ProfilePage> {
                 decoration: const InputDecoration(labelText: 'Full name'),
                 textCapitalization: TextCapitalization.words,
                 readOnly: !_editing,
-                validator: (value) => value == null || value.trim().isEmpty ? 'Full name is required' : null,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Full name is required'
+                    : null,
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -118,14 +120,18 @@ class _ProfilePageState extends State<ProfilePage> {
                 controller: _employeeIdController,
                 decoration: const InputDecoration(labelText: 'Employee ID'),
                 readOnly: !_editing,
-                validator: (value) => value == null || value.trim().isEmpty ? 'Employee ID is required' : null,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Employee ID is required'
+                    : null,
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _departmentController,
                 decoration: const InputDecoration(labelText: 'Department'),
                 readOnly: !_editing,
-                validator: (value) => value == null || value.trim().isEmpty ? 'Department is required' : null,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Department is required'
+                    : null,
               ),
               const SizedBox(height: 16),
               InputDecorator(
@@ -150,7 +156,8 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               if (auth.errorMessage != null) ...[
                 const SizedBox(height: 16),
-                Text(auth.errorMessage!, style: const TextStyle(color: Colors.red)),
+                Text(auth.errorMessage!,
+                    style: const TextStyle(color: Colors.red)),
               ],
             ],
           ),
@@ -181,7 +188,8 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!mounted) return;
     final message = auth.errorMessage ?? auth.infoMessage;
     if (message != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
       auth.clearMessages();
     }
 

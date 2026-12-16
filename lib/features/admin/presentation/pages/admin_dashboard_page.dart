@@ -377,9 +377,7 @@ class _RoomsTabState extends State<_RoomsTab> {
       _filteredRooms = _rooms.where((room) {
         final matchesSearch = _searchQuery.isEmpty ||
             room.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-            room.location
-                .toLowerCase()
-                .contains(_searchQuery.toLowerCase());
+            room.location.toLowerCase().contains(_searchQuery.toLowerCase());
 
         final matchesStatus = _selectedStatus == 'All' ||
             (_selectedStatus == 'Active' && room.isActive) ||

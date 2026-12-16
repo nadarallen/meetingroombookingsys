@@ -3,4 +3,3 @@ class FirebasePaths {
 
   static const users = 'users';
 }
-

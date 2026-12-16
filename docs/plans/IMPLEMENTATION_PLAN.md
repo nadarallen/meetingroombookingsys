@@ -104,7 +104,7 @@ User-only tasks (never done by Antigravity):
 - Unit tests: `test/features/ml/analytics_service_test.dart::utilization is a double clamped to 0..100` (pins the fix).
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M0-03 Format the repo (one mechanical commit)
+### [x] M0-03 Format the repo (one mechanical commit)
 - Requirements: QT-2.
 - Files (owned): whatever `dart format .` changes (24 files at the baseline). **Nothing else.**
 - Behaviour: run `dart format .`. The commit is `style: M0-03 dart format (no code changes)`, and its body lists the file count.

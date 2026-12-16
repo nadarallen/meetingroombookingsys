@@ -7,4 +7,3 @@ class AppStrings {
   static const newBooking = 'New Booking';
   static const profile = 'Profile';
 }
-
