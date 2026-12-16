@@ -92,4 +92,231 @@ void main() {
     );
     expect(zeroWindowResult['Overbooked Room'], 0.0);
   });
+
+  test(
+      'predictNextWeekAvailability computes 7-day slots, peak hours, and confidence tiers',
+      () async {
+    final now = DateTime.now();
+    final todayNoon = DateTime(now.year, now.month, now.day, 10, 0);
+    final rooms = [
+      Room(
+        id: 'r1',
+        name: 'Active Alpha',
+        capacity: 8,
+        location: 'Floor 1',
+        isActive: true,
+      ),
+      Room(
+        id: 'r2',
+        name: 'Inactive Room',
+        capacity: 4,
+        location: 'Floor 2',
+        isActive: false,
+      ),
+    ];
+
+    // 105 bookings triggers the >100 confidence tier (0.9) and also populates today at 10:00.
+    final bookings = List<Booking>.generate(105, (i) {
+      if (i < 2) {
+        return Booking(
+          id: 'b-$i',
+          roomId: 'r1',
+          userId: 'u-1',
+          startTime: todayNoon,
+          endTime: todayNoon.add(const Duration(hours: 1)),
+          status: BookingStatus.confirmed,
+        );
+      }
+      final day = DateTime(now.year, now.month, now.day + 1, 14, 0);
+      return Booking(
+        id: 'b-$i',
+        roomId: 'r1',
+        userId: 'u-1',
+        startTime: day,
+        endTime: day.add(const Duration(hours: 1)),
+        status: BookingStatus.confirmed,
+      );
+    });
+
+    final service = AnalyticsService(
+      localDatabase: _FakeLocalDatabase(rooms: rooms, bookings: bookings),
+    );
+    final prediction = await service.predictNextWeekAvailability();
+
+    expect(prediction.predictions, hasLength(7));
+    expect(prediction.confidence, 0.9);
+    expect(prediction.averageUtilization, 100.0);
+    expect(prediction.predictions.first.peakHour, 10);
+    expect(prediction.predictions.first.hourlyAvailability[10], -1);
+    expect(prediction.predictions[2].peakHour, 12);
+    expect(prediction.predictions[2].hourlyAvailability[9], 1);
+
+    // Check intermediate confidence tiers and empty averageUtilization.
+    final emptyPred = await AnalyticsService(
+      localDatabase: _FakeLocalDatabase(rooms: const [], bookings: const []),
+    ).predictNextWeekAvailability();
+    expect(emptyPred.confidence, 0.2);
+    expect(emptyPred.averageUtilization, 0.0);
+
+    List<Booking> makeCount(int count) => List<Booking>.generate(
+          count,
+          (i) => Booking(
+            id: 'c-$i',
+            roomId: 'r1',
+            userId: 'u-1',
+            startTime: todayNoon,
+            endTime: todayNoon.add(const Duration(hours: 1)),
+          ),
+        );
+
+    expect(
+      (await AnalyticsService(
+        localDatabase:
+            _FakeLocalDatabase(rooms: rooms, bookings: makeCount(15)),
+      ).predictNextWeekAvailability())
+          .confidence,
+      0.4,
+    );
+    expect(
+      (await AnalyticsService(
+        localDatabase:
+            _FakeLocalDatabase(rooms: rooms, bookings: makeCount(25)),
+      ).predictNextWeekAvailability())
+          .confidence,
+      0.6,
+    );
+    expect(
+      (await AnalyticsService(
+        localDatabase:
+            _FakeLocalDatabase(rooms: rooms, bookings: makeCount(55)),
+      ).predictNextWeekAvailability())
+          .confidence,
+      0.75,
+    );
+  });
+
+  test('getPeakHoursHeatmap normalizes counts and returns empty when none',
+      () async {
+    final emptyHeatmap = await AnalyticsService(
+      localDatabase: _FakeLocalDatabase(rooms: const [], bookings: const []),
+    ).getPeakHoursHeatmap();
+    expect(emptyHeatmap, isEmpty);
+
+    final now = DateTime.now();
+    final recent = now.subtract(const Duration(days: 5));
+    final h10 = DateTime(recent.year, recent.month, recent.day, 10, 0);
+    final h15 = DateTime(recent.year, recent.month, recent.day, 15, 0);
+    final tooOld = now.subtract(const Duration(days: 120));
+
+    final bookings = [
+      Booking(
+        id: 'b1',
+        roomId: 'r1',
+        userId: 'u1',
+        startTime: h10,
+        endTime: h10.add(const Duration(hours: 1)),
+        status: BookingStatus.confirmed,
+      ),
+      Booking(
+        id: 'b2',
+        roomId: 'r1',
+        userId: 'u1',
+        startTime: h10,
+        endTime: h10.add(const Duration(hours: 1)),
+        status: BookingStatus.confirmed,
+      ),
+      Booking(
+        id: 'b3',
+        roomId: 'r1',
+        userId: 'u1',
+        startTime: h15,
+        endTime: h15.add(const Duration(hours: 1)),
+        status: BookingStatus.confirmed,
+      ),
+      Booking(
+        id: 'b4',
+        roomId: 'r1',
+        userId: 'u1',
+        startTime: h15,
+        endTime: h15.add(const Duration(hours: 1)),
+        status: BookingStatus.cancelled,
+      ),
+      Booking(
+        id: 'b5',
+        roomId: 'r1',
+        userId: 'u1',
+        startTime: tooOld,
+        endTime: tooOld.add(const Duration(hours: 1)),
+        status: BookingStatus.confirmed,
+      ),
+    ];
+
+    final heatmap = await AnalyticsService(
+      localDatabase: _FakeLocalDatabase(rooms: const [], bookings: bookings),
+    ).getPeakHoursHeatmap();
+
+    expect(heatmap[10], 1.0);
+    expect(heatmap[15], 0.5);
+    expect(heatmap.length, 2);
+  });
+
+  test(
+      'predictPeakHours classifies HIGH, MEDIUM, and LOW confidence sorted descending',
+      () async {
+    final emptyPredictions = await AnalyticsService(
+      localDatabase: _FakeLocalDatabase(rooms: const [], bookings: const []),
+    ).predictPeakHours();
+    expect(emptyPredictions, isEmpty);
+
+    final now = DateTime.now();
+    final recent = now.subtract(const Duration(days: 2));
+    final h9 = DateTime(recent.year, recent.month, recent.day, 9, 0);
+    final h13 = DateTime(recent.year, recent.month, recent.day, 13, 0);
+    final h16 = DateTime(recent.year, recent.month, recent.day, 16, 0);
+
+    final bookings = <Booking>[
+      // 150 bookings at 09:00 -> 5.0/day -> HIGH
+      for (var i = 0; i < 150; i++)
+        Booking(
+          id: 'h-$i',
+          roomId: 'r1',
+          userId: 'u1',
+          startTime: h9,
+          endTime: h9.add(const Duration(hours: 1)),
+          status: BookingStatus.confirmed,
+        ),
+      // 60 bookings at 13:00 -> 2.0/day -> MEDIUM
+      for (var i = 0; i < 60; i++)
+        Booking(
+          id: 'm-$i',
+          roomId: 'r1',
+          userId: 'u1',
+          startTime: h13,
+          endTime: h13.add(const Duration(hours: 1)),
+          status: BookingStatus.confirmed,
+        ),
+      // 15 bookings at 16:00 -> 0.5/day -> LOW
+      for (var i = 0; i < 15; i++)
+        Booking(
+          id: 'l-$i',
+          roomId: 'r1',
+          userId: 'u1',
+          startTime: h16,
+          endTime: h16.add(const Duration(hours: 1)),
+          status: BookingStatus.confirmed,
+        ),
+    ];
+
+    final predictions = await AnalyticsService(
+      localDatabase: _FakeLocalDatabase(rooms: const [], bookings: bookings),
+    ).predictPeakHours();
+
+    expect(predictions.map((p) => p.hour), [9, 13, 16]);
+    expect(predictions[0].confidence, 'HIGH');
+    expect(predictions[0].expectedBookings, 5.0);
+    expect(predictions[1].confidence, 'MEDIUM');
+    expect(predictions[1].expectedBookings, 2.0);
+    expect(predictions[2].confidence, 'LOW');
+    expect(predictions[2].expectedBookings, 0.5);
+  });
 }

@@ -143,5 +143,88 @@ void main() {
       expect(ok, isTrue);
       expect(viewModel.bookings.single.status, BookingStatus.cancelled);
     });
+
+    test('refresh reloads active room filter', () async {
+      await localDb.upsertBooking(aBooking(id: 'b-1', roomId: 'room-1'));
+      await viewModel.load(roomId: 'room-1');
+      expect(viewModel.bookings, hasLength(1));
+
+      await localDb.upsertBooking(
+        aBooking(
+          id: 'b-2',
+          roomId: 'room-1',
+          startTime: DateTime.utc(2026, 6, 15, 13, 0),
+          endTime: DateTime.utc(2026, 6, 15, 14, 0),
+        ),
+      );
+      await viewModel.refresh();
+      expect(viewModel.bookings, hasLength(2));
+    });
+
+    test(
+        'updateBooking handles unauthenticated, conflict, success, and clearError',
+        () async {
+      final t0 = DateTime.utc(2026, 6, 15, 9, 0);
+      final b1 = aBooking(
+        id: 'b-1',
+        roomId: 'room-1',
+        startTime: t0,
+        endTime: t0.add(const Duration(hours: 1)),
+        title: 'Original',
+      );
+      final b2 = aBooking(
+        id: 'b-2',
+        roomId: 'room-1',
+        startTime: t0.add(const Duration(hours: 2)),
+        endTime: t0.add(const Duration(hours: 3)),
+        title: 'Slot Two',
+      );
+      await syncManager.createBooking(b1);
+      await syncManager.createBooking(b2);
+      await viewModel.load(roomId: 'room-1');
+
+      // Unauthenticated guard.
+      currentUserId = null;
+      expect(
+        await viewModel.updateBooking(
+          bookingId: 'b-1',
+          roomId: 'room-1',
+          start: t0,
+          end: t0.add(const Duration(hours: 1)),
+          title: 'Nope',
+        ),
+        isFalse,
+      );
+      expect(viewModel.error, 'You must be signed in to update a booking.');
+      viewModel.clearError();
+      expect(viewModel.error, isNull);
+
+      currentUserId = 'user-1';
+      // Conflict with b2 returns false with conflict message.
+      expect(
+        await viewModel.updateBooking(
+          bookingId: 'b-1',
+          roomId: 'room-1',
+          start: t0.add(const Duration(hours: 2)),
+          end: t0.add(const Duration(hours: 3)),
+          title: 'Conflict',
+        ),
+        isFalse,
+      );
+      expect(viewModel.error, 'Room already booked for the selected slot.');
+
+      // Valid update succeeds and refreshes.
+      expect(
+        await viewModel.updateBooking(
+          bookingId: 'b-1',
+          roomId: 'room-1',
+          start: t0,
+          end: t0.add(const Duration(minutes: 45)),
+          title: 'Updated Title',
+        ),
+        isTrue,
+      );
+      expect(viewModel.bookings.first.title, 'Updated Title');
+    });
   });
 }

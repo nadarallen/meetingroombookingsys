@@ -169,5 +169,175 @@ void main() {
       verifyNever(() => mockRemote.listenToBookings());
       verifyNever(() => mockRemote.listenToRooms());
     });
+
+    test('initialize with listeners syncs live remote booking and room streams',
+        () async {
+      await syncManager.initialize(enableListeners: true);
+
+      await remoteService.upsertRoom(aRoom(id: 'r-live', name: 'Live Room'));
+      await remoteService.upsertUser(anAppUser(id: 'u-live'));
+      await remoteService.upsertBooking(
+        aBooking(
+          id: 'b-live',
+          roomId: 'r-live',
+          userId: 'u-live',
+          syncStatus: SyncStatus.pendingUp,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect((await localDb.getRoomById('r-live'))?.name, 'Live Room');
+      final syncedBooking = await localDb.getBookingById('b-live');
+      expect(syncedBooking?.syncStatus, SyncStatus.synced);
+    });
+
+    test('pushPendingChanges marks conflicted booking as failed', () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.createBookingWithConflictCheck(any()))
+          .thenThrow(BookingConflictException('Conflict'));
+      final manager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      addTearDown(manager.dispose);
+
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      await localDb.upsertBooking(
+        aBooking(id: 'b-conflict', syncStatus: SyncStatus.pendingUp),
+      );
+
+      await manager.pushPendingChanges();
+
+      final saved = await localDb.getBookingById('b-conflict');
+      expect(saved?.syncStatus, SyncStatus.failed);
+    });
+
+    test(
+        'upsertRoom keeps local record even if remote throws, and upsertAmenity/User sync both',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.upsertRoom(any())).thenThrow(Exception('Offline'));
+      final manager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      addTearDown(manager.dispose);
+
+      await manager.upsertRoom(aRoom(id: 'r-local', name: 'Local Only'));
+      expect((await localDb.getRoomById('r-local'))?.name, 'Local Only');
+
+      await syncManager.upsertAmenity(anAmenity(id: 'am-2', name: 'Mic'));
+      await syncManager
+          .upsertUser(anAppUser(id: 'u-2', email: 'b@example.com'));
+
+      expect((await localDb.getAmenities()).map((a) => a.id), ['am-2']);
+      expect((await localDb.getUsers()).map((u) => u.id), ['u-2']);
+      expect((await firestore.collection('amenities').doc('am-2').get()).exists,
+          isTrue);
+      expect((await firestore.collection('users').doc('u-2').get()).exists,
+          isTrue);
+    });
+
+    test(
+        'createBooking local and remote conflicts throw BookingConflictException',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      final base = DateTime.utc(2026, 6, 15, 10, 0);
+      await localDb.upsertBooking(
+        aBooking(
+          id: 'b-existing',
+          startTime: base,
+          endTime: base.add(const Duration(hours: 1)),
+        ),
+      );
+
+      await expectLater(
+        syncManager.createBooking(
+          aBooking(
+            id: 'b-local-conflict',
+            startTime: base,
+            endTime: base.add(const Duration(hours: 1)),
+          ),
+        ),
+        throwsA(isA<BookingConflictException>()),
+      );
+
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.createBookingWithConflictCheck(any()))
+          .thenThrow(BookingConflictException('Remote conflict'));
+      final manager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      addTearDown(manager.dispose);
+
+      await expectLater(
+        manager.createBooking(
+          aBooking(
+            id: 'b-remote-conflict',
+            startTime: base.add(const Duration(hours: 3)),
+            endTime: base.add(const Duration(hours: 4)),
+          ),
+        ),
+        throwsA(isA<BookingConflictException>()),
+      );
+      expect(
+        (await localDb.getBookingById('b-remote-conflict'))?.syncStatus,
+        SyncStatus.failed,
+      );
+    });
+
+    test(
+        'updateBooking updates local and remote, and deleteBooking handles success and tombstone',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      final base = DateTime.utc(2026, 6, 15, 10, 0);
+      final booking = aBooking(
+        id: 'b-upd',
+        startTime: base,
+        endTime: base.add(const Duration(hours: 1)),
+        title: 'Initial',
+      );
+      await syncManager.createBooking(booking);
+
+      await syncManager.updateBooking(booking.copyWith(title: 'Updated Title'));
+      expect((await localDb.getBookingById('b-upd'))?.title, 'Updated Title');
+      expect(
+        (await firestore.collection('bookings').doc('b-upd').get())
+            .data()?['title'],
+        'Updated Title',
+      );
+
+      await syncManager.deleteBooking('b-upd');
+      expect(await localDb.getBookingById('b-upd'), isNull);
+      expect(
+        (await firestore.collection('bookings').doc('b-upd').get()).exists,
+        isFalse,
+      );
+
+      // Delete offline queues a pending_delete tombstone.
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.deleteBooking(any())).thenThrow(
+        FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+      );
+      final offlineManager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      addTearDown(offlineManager.dispose);
+
+      await localDb.upsertBooking(aBooking(id: 'b-tomb'));
+      await expectLater(
+        offlineManager.deleteBooking('b-tomb'),
+        throwsA(isA<FirebaseException>()),
+      );
+      expect(
+        (await localDb.getBookingById('b-tomb'))?.syncStatus,
+        SyncStatus.pendingDelete,
+      );
+    });
   });
 }

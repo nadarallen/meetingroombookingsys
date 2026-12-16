@@ -217,7 +217,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - Keep `NotificationService`, Maps and the real Firebase out of the pumped trees. If a page can't be pumped without them, skip that page and list it in the commit message. Do not refactor the page.
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M1-08 Integration test and coverage gate
+### [x] M1-08 Integration test and coverage gate
 - Requirements: QT-5, QT-6.
 - Files (owned): `integration_test/app_flow_test.dart`, `tool/coverage_gate.dart`, `test/tool/coverage_gate_test.dart`.
 - Behaviour:
