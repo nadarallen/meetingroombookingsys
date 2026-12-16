@@ -3,10 +3,10 @@
 _Owner: coordinator. Read this first in every session. Detail goes in linked files, so keep this one short._
 
 ## Handoff
-- **Goal right now:** M0 (baseline: toolchain, analyzer, format, licence) via Antigravity. **STOP after M0.**
+- **Goal right now:** M1 (Tests: unit, widget, integration, coverage gate — M1-01..08) via Antigravity. **STOP after M1.**
 - **Decisions (user, 2026-12-16):** D2 = YES (fix admin self-registration, harden rules; user deploys, U-6). D6 = default (upgrade Gradle/AGP/Kotlin). D1 = MIT, holder "Allen Salmo". D3–D5, D7, D8 = documented defaults. ADR 0001 approved for the polish start.
-- **Last verified state (2026-12-16, implementation, M0 exit gate):** `dart format --output=none --set-exit-if-changed .` 62 files (0 changed); `flutter analyze --no-fatal-infos` 0 errors, 0 warnings (41 pre-existing infos); `flutter test` 2/2 passed; `flutter build apk --release` succeeded (`build/app/outputs/flutter-apk/app-release.apk`, 64.4MB / 64449854 bytes).
-- **Next action:** coordinator review of M0
+- **Last verified state (2026-12-16, coordinator + qa-reviewer, M0 merged to local `main` at `9750308`):** `dart format --output=none --set-exit-if-changed .` 62 files (0 changed); `flutter analyze --no-fatal-infos` 0 errors, 0 warnings (41 pre-existing infos); `flutter test` 2/2 passed; `flutter build apk --release` succeeded (`build/app/outputs/flutter-apk/app-release.apk`, 64.4MB / 64449854 bytes).
+- **Next action:** Antigravity runs M1-01..08 in a worktree → coordinator verifies (format, analyze, test, coverage gate, privacy grep, owned paths) → qa-reviewer (`docs/progress/reviews/m1-tests.md`) → ask the user before fast-forwarding `main`. Never push without the user's explicit OK (public repo).
 - **Blockers:** none.
 
 ## Board
@@ -16,8 +16,8 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | T-001 | Requirements and brief | coordinator (architect draft) | docs/REQUIREMENTS.md, docs/PROJECT_BRIEF.md | review | drafted 2026-12-16 |
 | T-002 | Research and critique | researcher → critic | job repo docs/research/mobile-dotnet-project-ideas*.md | done | critique §6 row 1 |
 | T-003 | Architecture, security review, ADR, plan | architect | docs/ARCHITECTURE.md, docs/API_CONTRACTS.md, docs/decisions/, docs/plans/, AGENTS.md | done | approved to start 2026-12-16 |
-| M0 | Baseline: toolchain, analyzer, format, licence (M0-01..04) | implementation (Antigravity) | see the plan | review | t3/m0-baseline-build-analyze-license (M0-01..04 complete) |
-| M1 | Tests: unit, widget, integration, coverage (M1-01..08) | implementation | test/**, integration_test/**, tool/**, seams listed | todo | — |
+| M0 | Baseline: toolchain, analyzer, format, licence (M0-01..04) | implementation (Antigravity) | see the plan | done | merged to local `main` (`9750308`), QA PASS |
+| M1 | Tests: unit, widget, integration, coverage (M1-01..08) | implementation (Antigravity) | test/**, integration_test/**, tool/**, seams listed | in progress | briefed 2026-12-16 |
 | M2 | CI and secret scan (M2-01..02) | implementation | .github/**, tool/** | todo | — |
 | M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | todo (D2 = yes) | — |
 | M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | todo | — |
