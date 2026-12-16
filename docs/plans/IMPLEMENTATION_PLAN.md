@@ -152,7 +152,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - `UserProfile`: `role defaults to member`, `role parsing is case-insensitive`, `isAdmin only for admin`, `copyWith keeps role`.
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M1-03 LocalDatabase
+### [x] M1-03 LocalDatabase
 - Requirements: QT-3.
 - Files (owned): `test/core/database/local_database_test.dart`.
 - Unit tests:
