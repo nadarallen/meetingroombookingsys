@@ -204,7 +204,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - `DirectionsApiService`: `null apiKey returns fallback without HTTP`, `parses polyline response fixture`, `non-200 maps to error`.
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M1-07 Widget tests
+### [x] M1-07 Widget tests
 - Requirements: QT-4.
 - Files (owned): `test/features/**/pages/*_test.dart`, `test/core/routing/app_router_test.dart`.
 - Unit tests:
