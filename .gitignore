@@ -43,3 +43,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# workspace scaffold
+.env
+.env.*
+!.env.example
+build/
+.flutter-plugins
+.packages
