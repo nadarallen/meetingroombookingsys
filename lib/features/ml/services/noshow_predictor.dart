@@ -1,6 +1,5 @@
 import '../../../core/database/local_database.dart';
 import '../../../core/database/models/booking.dart';
-import '../../../core/database/models/app_user.dart';
 
 class NoShowPredictor {
   NoShowPredictor({required LocalDatabase localDatabase})

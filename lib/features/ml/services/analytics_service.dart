@@ -41,7 +41,9 @@ class AnalyticsService {
           endDate.difference(startDate).inMinutes.toDouble();
 
       final utilizationPercent = totalAvailableMinutes > 0
-          ? (totalBookedMinutes / totalAvailableMinutes * 100).clamp(0, 100)
+          ? (totalBookedMinutes / totalAvailableMinutes * 100)
+              .clamp(0, 100)
+              .toDouble()
           : 0.0;
 
       utilization[room.name] = utilizationPercent;

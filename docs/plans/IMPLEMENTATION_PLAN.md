@@ -91,7 +91,7 @@ User-only tasks (never done by Antigravity):
 - Acceptance: `A-TEST` + `A-APK`. If the Gradle daemon is killed for lack of memory (the host has about 7 GB), set `org.gradle.jvmargs=-Xmx2G` and retry with `--no-daemon`. If it still fails, write UNVERIFIED with the log tail.
 - DoD: `build/app/outputs/flutter-apk/app-release.apk` exists, and its size is recorded in the commit message.
 
-### [ ] M0-02 Analyzer errors and warnings (behaviour-preserving)
+### [x] M0-02 Analyzer errors and warnings (behaviour-preserving)
 - Requirements: QT-1.
 - Files (owned): only `lib/features/ml/services/analytics_service.dart`, `lib/features/ml/services/noshow_predictor.dart`, `lib/features/ml/services/recommendation_service.dart`, `lib/features/rooms/presentation/pages/room_list_page.dart` and `lib/features/admin/presentation/pages/admin_dashboard_page.dart`.
 - Behaviour:

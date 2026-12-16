@@ -705,9 +705,8 @@ class _RoomListViewState extends State<_RoomListView> {
 
   Widget _buildStatusChip(BuildContext context, Room room) {
     // TODO: Implement actual availability checking
-    final isAvailable = true; // Placeholder
-    final statusColor = isAvailable ? Colors.green : Colors.red;
-    final statusText = isAvailable ? 'Available' : 'Occupied';
+    final statusColor = Colors.green;
+    final statusText = 'Available';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

@@ -145,7 +145,7 @@ class RecommendationService {
           'You\'ve booked this room $userRoomBookings times ($percentage% of your bookings)');
     }
 
-    if (room.location != null && room.location!.isNotEmpty) {
+    if (room.location.isNotEmpty) {
       reasons.add('Located at ${room.location}');
     }
 
