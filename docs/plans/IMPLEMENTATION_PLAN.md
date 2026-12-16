@@ -143,7 +143,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 - Unit tests: `test/helpers/helpers_smoke_test.dart::in-memory db opens at schema v5`, `fake firestore round-trips a doc`.
 - Acceptance: `A-AN` + `A-TEST`.
 
-### [ ] M1-02 Pure units: validators, models, profile
+### [x] M1-02 Pure units: validators, models, profile
 - Requirements: QT-3.
 - Files (owned): `test/core/utils/validators_test.dart`, `test/core/database/models/*_test.dart`, `test/features/auth/domain/user_profile_test.dart`.
 - Unit tests:
