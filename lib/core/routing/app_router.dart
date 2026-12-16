@@ -48,6 +48,14 @@ class AppRouter {
         return '/';
       }
 
+      final isAdminRoute = location == '/admin' ||
+          location.startsWith('/admin/') ||
+          state.uri.path == '/admin' ||
+          state.uri.path.startsWith('/admin/');
+      if (signedIn && !_authViewModel.isAdmin && isAdminRoute) {
+        return '/';
+      }
+
       return null;
     },
     routes: [

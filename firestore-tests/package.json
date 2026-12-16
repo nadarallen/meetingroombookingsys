@@ -1,0 +1,14 @@
+{
+  "name": "mrbs-firestore-rules-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-mrbs \"mocha --timeout 15000 test/**/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase-tools": "14.27.0",
+    "mocha": "12.0.3"
+  }
+}

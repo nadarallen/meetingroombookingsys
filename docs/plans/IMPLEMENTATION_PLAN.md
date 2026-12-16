@@ -280,7 +280,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - The banner is text and Markdown only.
 - Acceptance: the docs are written, and `A-TEST` still passes.
 
-### [ ] M3-02 (BLOCKED until D2 = yes) Firestore rules hardening and admin self-registration fix
+### [x] M3-02 (BLOCKED until D2 = yes) Firestore rules hardening and admin self-registration fix
 - Requirements: SEC-3, SEC-4.
 - Files (owned):
   - `firestore.rules`

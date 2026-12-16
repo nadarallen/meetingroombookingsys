@@ -52,19 +52,18 @@ void main() {
           find.text('Password must be at least 6 characters'), findsOneWidget);
     });
 
-    testWidgets('admin switch is present (documents current behaviour)',
-        (tester) async {
+    testWidgets('register page has no admin switch', (tester) async {
       await pumpWithProviders(
         tester,
         const RegisterPage(),
         authViewModel: authViewModel,
       );
 
-      expect(find.text('Admin Account'), findsOneWidget);
-      expect(find.byType(SwitchListTile), findsOneWidget);
+      expect(find.text('Admin Account'), findsNothing);
+      expect(find.byType(SwitchListTile), findsNothing);
     });
 
-    testWidgets('submit calls repository with entered fields', (tester) async {
+    testWidgets('register always sends role member', (tester) async {
       final db = _MockLocalDatabase();
       when(() => db.getRooms()).thenAnswer((_) async => []);
       when(() => db.getBookings()).thenAnswer((_) async => []);

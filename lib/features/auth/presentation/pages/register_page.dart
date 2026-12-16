@@ -19,7 +19,6 @@ class _RegisterPageState extends State<RegisterPage> {
   final _employeeIdController = TextEditingController();
   final _departmentController = TextEditingController();
   final _passwordController = TextEditingController();
-  bool _isAdmin = false;
 
   @override
   void dispose() {
@@ -87,24 +86,6 @@ class _RegisterPageState extends State<RegisterPage> {
                       validator: (value) =>
                           Validators.minLength(value, 6, fieldName: 'Password'),
                     ),
-                    const SizedBox(height: 16),
-                    Card(
-                      child: SwitchListTile(
-                        title: const Text('Admin Account'),
-                        subtitle: const Text(
-                            'Enable admin privileges for this account'),
-                        value: _isAdmin,
-                        onChanged: (value) {
-                          setState(() {
-                            _isAdmin = value;
-                          });
-                        },
-                        secondary: Icon(
-                          _isAdmin ? Icons.admin_panel_settings : Icons.person,
-                          color: _isAdmin ? Colors.orange : null,
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 24),
                     SizedBox(
                       width: double.infinity,
@@ -157,7 +138,7 @@ class _RegisterPageState extends State<RegisterPage> {
       employeeId: _employeeIdController.text,
       department: _departmentController.text,
       password: _passwordController.text,
-      role: _isAdmin ? 'admin' : 'member',
+      role: 'member',
     );
 
     if (!mounted) return;
