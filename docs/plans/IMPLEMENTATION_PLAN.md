@@ -232,7 +232,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 
 # M2: CI
 
-### [ ] M2-01 Secret scan script
+### [x] M2-01 Secret scan script
 - Requirements: CI-3, SEC-1.
 - Files (owned): `tool/secret_scan.sh`, `test/tool/secret_scan_test.sh` (a bash test using temporary dirs).
 - Behaviour:
