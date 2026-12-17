@@ -71,6 +71,27 @@ void main() {
       expect(bookings.first.syncStatus, SyncStatus.synced);
     });
 
+    test('syncFromCloud tolerates permission-denied on the users list',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.fetchRooms())
+          .thenAnswer((_) async => [aRoom(id: 'r-1')]);
+      when(() => mockRemote.fetchAmenities()).thenAnswer((_) async => []);
+      when(() => mockRemote.fetchUsers()).thenThrow(
+        FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+      );
+      when(() => mockRemote.fetchBookings()).thenAnswer((_) async => []);
+      final memberSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      addTearDown(memberSync.dispose);
+
+      await memberSync.syncFromCloud();
+
+      expect((await localDb.getRooms()).map((r) => r.id), ['r-1']);
+    });
+
     test('createBooking offline (remote throws) keeps pending locally',
         () async {
       final mockRemote = _MockFirestoreService();

@@ -61,7 +61,13 @@ class DatabaseSyncManager {
   Future<void> syncFromCloud() async {
     final rooms = await remoteService.fetchRooms();
     final amenities = await remoteService.fetchAmenities();
-    final users = await remoteService.fetchUsers();
+    // Firestore rules only let admins list `users`; members keep their cache.
+    var users = <AppUser>[];
+    try {
+      users = await remoteService.fetchUsers();
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
     final bookings = await remoteService.fetchBookings();
 
     await localDatabase.upsertRooms(rooms);
