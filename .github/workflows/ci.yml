@@ -61,8 +61,14 @@ jobs:
             --include lib/features/maps/services
           dart run tool/coverage_gate.dart coverage/lcov.info --min 30
 
+      - name: Check no AI or Maps dart-defines
+        run: bash tool/check_no_ai_defines.sh
+
       - name: Build release APK
         run: flutter build apk --release
+
+      - name: Check release APK for embedded AI keys
+        run: bash tool/check_no_ai_defines.sh build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

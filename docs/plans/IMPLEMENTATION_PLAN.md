@@ -310,7 +310,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - `admin can open /admin`
 - Acceptance: `A-ALL` + `A-RULES`.
 
-### [ ] M3-03 Release-build key hygiene check
+### [x] M3-03 Release-build key hygiene check
 - Requirements: CI-6.
 - Files (owned): `tool/check_no_ai_defines.sh`, plus `.github/workflows/ci.yml` (one step).
 - Behaviour:
