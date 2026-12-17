@@ -251,7 +251,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - Use obviously fake strings, built at runtime by concatenation so the repo itself never contains a match.
 - Acceptance: `A-SEC` + `bash test/tool/secret_scan_test.sh`.
 
-### [ ] M2-02 CI workflow and Dependabot
+### [x] M2-02 CI workflow and Dependabot
 - Requirements: CI-1, CI-2, CI-6, CI-7.
 - Files (owned): `.github/workflows/ci.yml`, `.github/dependabot.yml`.
 - Behaviour:
