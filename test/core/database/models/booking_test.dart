@@ -10,6 +10,9 @@ void main() {
       final original = aBooking(
         status: BookingStatus.confirmed,
         syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.update,
+        syncAttempts: 2,
+        lastSyncError: 'unavailable',
         noShowRiskScore: 42,
         checkedIn: true,
         metadata: const {'team': 'platform', 'count': 4},
@@ -33,8 +36,21 @@ void main() {
       expect(roundTripped.notes, original.notes);
       expect(roundTripped.metadata, original.metadata);
       expect(roundTripped.syncStatus, SyncStatus.pendingUp);
+      expect(roundTripped.pendingOp, PendingOp.update);
+      expect(roundTripped.syncAttempts, 2);
+      expect(roundTripped.lastSyncError, 'unavailable');
       expect(roundTripped.noShowRiskScore, 42);
       expect(roundTripped.checkedIn, isTrue);
+
+      final cleared = roundTripped.copyWith(
+        syncStatus: SyncStatus.synced,
+        clearPendingOp: true,
+        syncAttempts: 0,
+        clearLastSyncError: true,
+      );
+      expect(cleared.pendingOp, isNull);
+      expect(cleared.syncAttempts, 0);
+      expect(cleared.lastSyncError, isNull);
     });
 
     test('toCloudMap and fromCloudMap round-trip', () {
@@ -100,7 +116,10 @@ void main() {
         () {
       expect(bookingStatusFromString('pending'), BookingStatus.pending);
       expect(bookingStatusFromString('confirmed'), BookingStatus.confirmed);
+      expect(bookingStatusFromString('rejected'), BookingStatus.rejected);
       expect(bookingStatusFromString('cancelled'), BookingStatus.cancelled);
+      expect(bookingStatusFromString('completed'), BookingStatus.completed);
+      expect(bookingStatusFromString('noShow'), BookingStatus.noShow);
       expect(bookingStatusFromString('unknown'), BookingStatus.pending);
     });
   });

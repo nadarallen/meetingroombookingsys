@@ -262,8 +262,10 @@ class _BookingTile extends StatelessWidget {
 
       if (context.mounted) {
         if (success) {
+          final notice = vm.infoMessage ?? 'Booking cancelled successfully.';
+          vm.clearMessages();
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Booking cancelled successfully.')),
+            SnackBar(content: Text(notice)),
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -281,7 +283,11 @@ class _BookingTile extends StatelessWidget {
         return Colors.orange;
       case db.BookingStatus.confirmed:
         return Colors.green;
+      case db.BookingStatus.completed:
+        return Colors.blueGrey;
+      case db.BookingStatus.rejected:
       case db.BookingStatus.cancelled:
+      case db.BookingStatus.noShow:
         return Colors.red;
     }
   }
@@ -292,8 +298,13 @@ class _BookingTile extends StatelessWidget {
         return Icons.schedule;
       case db.BookingStatus.confirmed:
         return Icons.check_circle;
+      case db.BookingStatus.completed:
+        return Icons.task_alt;
+      case db.BookingStatus.rejected:
       case db.BookingStatus.cancelled:
         return Icons.cancel;
+      case db.BookingStatus.noShow:
+        return Icons.person_off;
     }
   }
 

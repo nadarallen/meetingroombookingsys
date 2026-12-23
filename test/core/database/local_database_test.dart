@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../helpers/test_helpers.dart';
 
@@ -209,6 +213,219 @@ void main() {
       await db.markBookingSynced('b-pending');
       final remaining = await db.getPendingBookings();
       expect(remaining.map((b) => b.id).toList(), ['b-failed']);
+
+      final syncedRow = await db.getBookingById('b-pending');
+      expect(syncedRow?.pendingOp, isNull);
+      expect(syncedRow?.syncAttempts, 0);
+      expect(syncedRow?.lastSyncError, isNull);
+    });
+
+    test('pending_delete and rejected/noShow rows are hidden/non-conflicting',
+        () async {
+      await db.upsertRoom(aRoom(id: 'room-1'));
+      await db.upsertUser(anAppUser(id: 'user-1'));
+      final base = DateTime.utc(2026, 6, 15, 10, 0);
+      await db.upsertBookings([
+        aBooking(
+          id: 'b-del-op',
+          roomId: 'room-1',
+          startTime: base,
+          endTime: base.add(const Duration(hours: 1)),
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.delete,
+        ),
+        aBooking(
+          id: 'b-rej',
+          roomId: 'room-1',
+          startTime: base,
+          endTime: base.add(const Duration(hours: 1)),
+          status: BookingStatus.rejected,
+        ),
+        aBooking(
+          id: 'b-noshow',
+          roomId: 'room-1',
+          startTime: base,
+          endTime: base.add(const Duration(hours: 1)),
+          status: BookingStatus.noShow,
+        ),
+      ]);
+
+      final visible = await db.getBookings(roomId: 'room-1');
+      expect(visible.map((b) => b.id).toSet(), {'b-rej', 'b-noshow'});
+      expect(
+        await db.hasBookingConflict(
+          aBooking(
+            id: 'candidate',
+            roomId: 'room-1',
+            startTime: base,
+            endTime: base.add(const Duration(hours: 1)),
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('deleteSyncedBookingsNotIn prunes only synced rows absent from cloud',
+        () async {
+      await db.upsertRoom(aRoom(id: 'room-1'));
+      await db.upsertUser(anAppUser(id: 'user-1'));
+      await db.upsertBookings([
+        aBooking(id: 'b-keep', syncStatus: SyncStatus.synced),
+        aBooking(id: 'b-cloud-gone', syncStatus: SyncStatus.synced),
+        aBooking(
+          id: 'b-local-pending',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.create,
+        ),
+        aBooking(id: 'b-local-failed', syncStatus: SyncStatus.failed),
+      ]);
+
+      await db.deleteSyncedBookingsNotIn({'b-keep'});
+
+      final remaining = (await db.getBookings()).map((b) => b.id).toSet();
+      expect(remaining, {'b-keep', 'b-local-pending', 'b-local-failed'});
+    });
+
+    test('v5 -> v6 migration preserves existing rows and adds outbox columns',
+        () async {
+      sqfliteFfiInit();
+      final tempDir =
+          await Directory.systemTemp.createTemp('mrbs_v5_migration_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final dbPath = p.join(tempDir.path, 'legacy_v5.db');
+
+      // Seed a schema v5 database manually.
+      final v5Db = await databaseFactoryFfi.openDatabase(
+        dbPath,
+        options: OpenDatabaseOptions(
+          version: 5,
+          singleInstance: false,
+          onCreate: (db, version) async {
+            await db.execute('''
+              CREATE TABLE rooms (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                capacity INTEGER NOT NULL,
+                location TEXT NOT NULL,
+                description TEXT,
+                image_url TEXT,
+                amenity_ids TEXT,
+                latitude REAL,
+                longitude REAL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE amenities (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT,
+                icon TEXT,
+                metadata TEXT,
+                updated_at INTEGER NOT NULL
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE users (
+                id TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                display_name TEXT,
+                department TEXT,
+                photo_url TEXT,
+                role TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                is_admin INTEGER NOT NULL DEFAULT 0
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE bookings (
+                id TEXT PRIMARY KEY,
+                room_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                start_time INTEGER NOT NULL,
+                end_time INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                title TEXT,
+                notes TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                metadata TEXT,
+                sync_status TEXT NOT NULL DEFAULT 'synced',
+                no_show_risk_score INTEGER,
+                checked_in INTEGER NOT NULL DEFAULT 0
+              )
+            ''');
+          },
+        ),
+      );
+
+      final t0 = DateTime.utc(2026, 6, 15, 9, 0).millisecondsSinceEpoch;
+      await v5Db.insert('rooms', {
+        'id': 'room-1',
+        'name': 'Boardroom',
+        'capacity': 8,
+        'location': 'Floor 1',
+        'is_active': 1,
+        'updated_at': t0,
+      });
+      await v5Db.insert('users', {
+        'id': 'user-1',
+        'email': 'asha@example.com',
+        'role': 'member',
+        'created_at': t0,
+        'updated_at': t0,
+        'is_active': 1,
+        'is_admin': 0,
+      });
+      await v5Db.insert('bookings', {
+        'id': 'b-legacy',
+        'room_id': 'room-1',
+        'user_id': 'user-1',
+        'start_time': t0,
+        'end_time': t0 + 3600000,
+        'status': 'confirmed',
+        'title': 'Legacy Sync',
+        'created_at': t0,
+        'updated_at': t0,
+        'sync_status': 'synced',
+        'checked_in': 0,
+      });
+      await v5Db.close();
+
+      // Reopen via LocalDatabase (triggers v5 -> v6 migration).
+      final migrated = LocalDatabase.forTesting(
+        factory: databaseFactoryFfi,
+        path: dbPath,
+      );
+      addTearDown(migrated.close);
+
+      final raw = await migrated.database;
+      final versionRow = await raw.rawQuery('PRAGMA user_version');
+      expect(versionRow.first.values.first, 6);
+
+      final legacy = await migrated.getBookingById('b-legacy');
+      expect(legacy, isNotNull);
+      expect(legacy!.title, 'Legacy Sync');
+      expect(legacy.pendingOp, isNull);
+      expect(legacy.syncAttempts, 0);
+      expect(legacy.lastSyncError, isNull);
+
+      // New outbox columns accept writes cleanly.
+      await migrated.upsertBooking(
+        legacy.copyWith(
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.update,
+          syncAttempts: 3,
+          lastSyncError: 'unavailable',
+        ),
+      );
+      final updated = await migrated.getBookingById('b-legacy');
+      expect(updated?.pendingOp, PendingOp.update);
+      expect(updated?.syncAttempts, 3);
+      expect(updated?.lastSyncError, 'unavailable');
     });
 
     test('clear empties all tables', () async {

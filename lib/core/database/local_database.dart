@@ -24,7 +24,7 @@ class LocalDatabase {
   static final LocalDatabase instance = LocalDatabase._();
 
   static const _databaseName = 'meeting_room_booking.db';
-  static const _schemaVersion = 5;
+  static const _schemaVersion = 6;
 
   static const _roomsTable = 'rooms';
   static const _bookingsTable = 'bookings';
@@ -170,6 +170,9 @@ class LocalDatabase {
         updated_at INTEGER NOT NULL,
         metadata TEXT,
         sync_status TEXT NOT NULL DEFAULT 'synced',
+        pending_op TEXT,
+        sync_attempts INTEGER NOT NULL DEFAULT 0,
+        last_sync_error TEXT,
         no_show_risk_score INTEGER,
         checked_in INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY(room_id) REFERENCES $_roomsTable(id) ON DELETE CASCADE,
@@ -244,6 +247,20 @@ class LocalDatabase {
           );
           await database.execute(
             'CREATE INDEX IF NOT EXISTS idx_rooms_location ON $_roomsTable(latitude, longitude)',
+          );
+        },
+      ),
+      _Migration(
+        targetVersion: 6,
+        run: (database) async {
+          await database.execute(
+            'ALTER TABLE $_bookingsTable ADD COLUMN pending_op TEXT',
+          );
+          await database.execute(
+            'ALTER TABLE $_bookingsTable ADD COLUMN sync_attempts INTEGER NOT NULL DEFAULT 0',
+          );
+          await database.execute(
+            'ALTER TABLE $_bookingsTable ADD COLUMN last_sync_error TEXT',
           );
         },
       ),
@@ -401,8 +418,9 @@ class LocalDatabase {
       _bookingsTable,
       where: '''
         room_id = ? 
-        AND status != 'cancelled' 
+        AND status NOT IN ('cancelled', 'rejected', 'noShow')
         AND sync_status != '${SyncStatus.pendingDelete}'
+        AND (pending_op IS NULL OR pending_op != '${PendingOp.delete}')
         AND id != ?
         AND (
           (start_time < ? AND end_time > ?) OR
@@ -446,8 +464,11 @@ class LocalDatabase {
   }) async {
     final db = await database;
     // Queued deletes are gone as far as screens are concerned.
-    final whereClauses = <String>['sync_status != ?'];
-    final whereArgs = <Object>[SyncStatus.pendingDelete];
+    final whereClauses = <String>[
+      'sync_status != ?',
+      '(pending_op IS NULL OR pending_op != ?)',
+    ];
+    final whereArgs = <Object>[SyncStatus.pendingDelete, PendingOp.delete];
 
     if (roomId != null) {
       whereClauses.add('room_id = ?');
@@ -527,6 +548,7 @@ class LocalDatabase {
       _bookingsTable,
       where: 'sync_status != ?',
       whereArgs: [SyncStatus.synced],
+      orderBy: 'updated_at ASC',
     );
     return result.map(Booking.fromLocalMap).toList();
   }
@@ -535,10 +557,35 @@ class LocalDatabase {
     final db = await database;
     await db.update(
       _bookingsTable,
-      {'sync_status': SyncStatus.synced},
+      {
+        'sync_status': SyncStatus.synced,
+        'pending_op': null,
+        'sync_attempts': 0,
+        'last_sync_error': null,
+      },
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  Future<void> deleteSyncedBookingsNotIn(Set<String> cloudIds) async {
+    final db = await database;
+    final rows = await db.query(
+      _bookingsTable,
+      columns: ['id'],
+      where: 'sync_status = ?',
+      whereArgs: [SyncStatus.synced],
+    );
+    final toDelete = rows
+        .map((r) => r['id'] as String)
+        .where((id) => !cloudIds.contains(id))
+        .toList();
+    if (toDelete.isEmpty) return;
+    final batch = db.batch();
+    for (final id in toDelete) {
+      batch.delete(_bookingsTable, where: 'id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> clear() async {

@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
@@ -21,6 +22,10 @@ void main() {
   late BookingViewModel bookingVm;
   late FakeAuthRepository authRepo;
   late AuthViewModel authVm;
+
+  setUpAll(() {
+    registerFallbackValue(aBooking());
+  });
 
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -88,5 +93,42 @@ void main() {
     await tester.pump();
 
     expect(find.text('End time must be after start time.'), findsOneWidget);
+  });
+
+  testWidgets('offline submit shows "Saved offline, will sync" snackbar',
+      (tester) async {
+    when(() => syncManager.createBooking(any())).thenThrow(
+      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+    );
+    when(() => localDb.getBookings(roomId: any(named: 'roomId')))
+        .thenAnswer((_) async => []);
+
+    await pumpWithProviders(
+      tester,
+      Navigator(
+        onGenerateRoute: (_) => MaterialPageRoute<void>(
+          builder: (_) => const NewBookingPage(),
+        ),
+      ),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      syncManager: syncManager,
+      extraProviders: [
+        ChangeNotifierProvider<BookingViewModel>.value(value: bookingVm),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Title'),
+      'Offline Sync Check',
+    );
+    final createButton = find.widgetWithText(ElevatedButton, 'Create Booking');
+    await tester.ensureVisible(createButton);
+    await tester.tap(createButton);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Saved offline, will sync'), findsOneWidget);
   });
 }

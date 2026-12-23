@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'test_helpers.dart';
 
 void main() {
-  test('in-memory db opens at schema v5', () async {
+  test('in-memory db opens at schema v6', () async {
     final dbWrapper = testLocalDatabase();
     addTearDown(dbWrapper.close);
 
@@ -11,7 +11,7 @@ void main() {
     final versionResult = await db.rawQuery('PRAGMA user_version');
     final version = versionResult.first.values.first as int;
 
-    expect(version, 5);
+    expect(version, 6);
 
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table'",

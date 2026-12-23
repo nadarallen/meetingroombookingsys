@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
@@ -5,10 +6,18 @@ import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/viewmodels/booking_view_model.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/test_helpers.dart';
 
+class _MockFirestoreService extends Mock implements FirestoreService {}
+
 void main() {
+  setUpAll(() {
+    registerFallbackValue(aBooking());
+    registerFallbackValue(BookingStatus.pending);
+  });
+
   late LocalDatabase localDb;
   late FakeFirebaseFirestore firestore;
   late DatabaseSyncManager syncManager;
@@ -225,6 +234,119 @@ void main() {
         isTrue,
       );
       expect(viewModel.bookings.first.title, 'Updated Title');
+    });
+
+    test('createBooking generates UUID v4 id', () async {
+      final start = DateTime.utc(2026, 6, 15, 10, 0);
+      final ok = await viewModel.createBooking(
+        roomId: 'room-1',
+        start: start,
+        end: start.add(const Duration(hours: 1)),
+        title: 'UUID Check',
+      );
+
+      expect(ok, isTrue);
+      final id = viewModel.bookings.single.id;
+      final uuidV4 = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+      expect(uuidV4.hasMatch(id), isTrue);
+    });
+
+    test(
+        'offline save reports "Saved offline, will sync" for create, update and cancel',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      final offline =
+          FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+      when(() => mockRemote.createBookingWithConflictCheck(any()))
+          .thenThrow(offline);
+      when(() => mockRemote.updateBookingWithConflictCheck(any()))
+          .thenThrow(offline);
+      when(() => mockRemote.updateBookingStatus(any(), any()))
+          .thenThrow(offline);
+
+      var offlineCallbackCount = 0;
+      final offlineSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      final offlineVm = BookingViewModel(
+        syncManager: offlineSync,
+        localDatabase: localDb,
+        currentUserId: () => 'user-1',
+        onOfflineSave: () => offlineCallbackCount += 1,
+      );
+      addTearDown(() async {
+        offlineVm.dispose();
+        await offlineSync.dispose();
+      });
+
+      final start = DateTime.utc(2026, 6, 15, 10, 0);
+      final created = await offlineVm.createBooking(
+        roomId: 'room-1',
+        start: start,
+        end: start.add(const Duration(hours: 1)),
+        title: 'Offline Meeting',
+      );
+      expect(created, isTrue);
+      expect(offlineVm.error, isNull);
+      expect(offlineVm.infoMessage, 'Saved offline, will sync');
+      expect(offlineCallbackCount, 1);
+
+      final id = offlineVm.bookings.single.id;
+      final updated = await offlineVm.updateBooking(
+        bookingId: id,
+        roomId: 'room-1',
+        start: start,
+        end: start.add(const Duration(minutes: 90)),
+        title: 'Offline Updated',
+      );
+      expect(updated, isTrue);
+      expect(offlineVm.infoMessage, 'Saved offline, will sync');
+      expect(offlineCallbackCount, 2);
+
+      final cancelled = await offlineVm.cancelBooking(id);
+      expect(cancelled, isTrue);
+      expect(offlineVm.infoMessage, 'Saved offline, will sync');
+      expect(offlineCallbackCount, 3);
+    });
+
+    test('permission-denied on createBooking returns false with error',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.createBookingWithConflictCheck(any())).thenThrow(
+        FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'permission-denied',
+        ),
+      );
+      final deniedSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      final deniedVm = BookingViewModel(
+        syncManager: deniedSync,
+        localDatabase: localDb,
+        currentUserId: () => 'user-1',
+      );
+      addTearDown(() async {
+        deniedVm.dispose();
+        await deniedSync.dispose();
+      });
+
+      final start = DateTime.utc(2026, 6, 15, 10, 0);
+      final ok = await deniedVm.createBooking(
+        roomId: 'room-1',
+        start: start,
+        end: start.add(const Duration(hours: 1)),
+        title: 'Denied Meeting',
+      );
+
+      expect(ok, isFalse);
+      expect(deniedVm.infoMessage, isNull);
+      expect(deniedVm.error, contains('permission'));
+      expect(await localDb.getBookings(), isEmpty);
     });
   });
 }

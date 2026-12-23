@@ -1,4 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/firestore_service.dart';
@@ -10,22 +12,29 @@ class BookingViewModel extends ChangeNotifier {
     required DatabaseSyncManager syncManager,
     required LocalDatabase localDatabase,
     required String? Function() currentUserId,
+    void Function()? onOfflineSave,
   })  : _syncManager = syncManager,
         _localDatabase = localDatabase,
-        _currentUserId = currentUserId;
+        _currentUserId = currentUserId,
+        _onOfflineSave = onOfflineSave;
+
+  static const _uuid = Uuid();
 
   final DatabaseSyncManager _syncManager;
   final LocalDatabase _localDatabase;
   final String? Function() _currentUserId;
+  final void Function()? _onOfflineSave;
 
   final List<db.Booking> _bookings = <db.Booking>[];
   bool _loading = false;
   String? _error;
+  String? _infoMessage;
   String? _activeRoomId;
 
   List<db.Booking> get bookings => List.unmodifiable(_bookings);
   bool get loading => _loading;
   String? get error => _error;
+  String? get infoMessage => _infoMessage;
 
   Future<void> load({String? roomId}) async {
     _loading = true;
@@ -59,18 +68,13 @@ class BookingViewModel extends ChangeNotifier {
     String? title,
     String? notes,
   }) async {
-    debugPrint(
-        'BookingViewModel.createBooking called with: roomId=$roomId, start=$start, end=$end, title=$title');
-
+    _infoMessage = null;
     final userId = _currentUserId();
     if (userId == null) {
-      debugPrint('BookingViewModel.createBooking failed: User not signed in');
       _error = 'You must be signed in to create a booking.';
       notifyListeners();
       return false;
     }
-
-    debugPrint('BookingViewModel.createBooking: userId=$userId');
 
     final booking = db.Booking(
       id: _generateId(),
@@ -83,29 +87,24 @@ class BookingViewModel extends ChangeNotifier {
       status: db.BookingStatus.pending,
       metadata: const {},
       syncStatus: db.SyncStatus.pendingUp,
+      pendingOp: db.PendingOp.create,
     );
-
-    debugPrint(
-        'BookingViewModel.createBooking: Created booking with id=${booking.id}');
 
     try {
       _error = null;
-      debugPrint(
-          'BookingViewModel.createBooking: Calling syncManager.createBooking');
       await _syncManager.createBooking(booking);
-      debugPrint(
-          'BookingViewModel.createBooking: Successfully created booking');
       await load(roomId: _activeRoomId ?? roomId);
       return true;
     } on BookingConflictException catch (e) {
-      debugPrint(
-          'BookingViewModel.createBooking: BookingConflictException - ${e.message}');
       _error = e.message;
       notifyListeners();
       return false;
-    } catch (e, stackTrace) {
-      debugPrint('BookingViewModel.createBooking: Exception - $e');
-      debugPrint('BookingViewModel.createBooking: StackTrace - $stackTrace');
+    } on FirebaseException catch (e) {
+      return _handleFirebaseWriteError(
+        e,
+        reloadRoomId: _activeRoomId ?? roomId,
+      );
+    } catch (_) {
       _error = 'Unable to create booking. Please try again.';
       notifyListeners();
       return false;
@@ -120,18 +119,14 @@ class BookingViewModel extends ChangeNotifier {
     String? title,
     String? notes,
   }) async {
-    debugPrint(
-        'BookingViewModel.updateBooking called with: bookingId=$bookingId, roomId=$roomId, start=$start, end=$end, title=$title');
-
+    _infoMessage = null;
     final userId = _currentUserId();
     if (userId == null) {
-      debugPrint('BookingViewModel.updateBooking failed: User not signed in');
       _error = 'You must be signed in to update a booking.';
       notifyListeners();
       return false;
     }
 
-    // Find the existing booking
     final existingBooking = _bookings.firstWhere(
       (b) => b.id == bookingId,
       orElse: () => throw Exception('Booking not found'),
@@ -145,30 +140,27 @@ class BookingViewModel extends ChangeNotifier {
       notes: notes,
       status: db.BookingStatus.pending,
       syncStatus: db.SyncStatus.pendingUp,
+      pendingOp: existingBooking.pendingOp == db.PendingOp.create
+          ? db.PendingOp.create
+          : db.PendingOp.update,
       updatedAt: DateTime.now(),
     );
 
-    debugPrint(
-        'BookingViewModel.updateBooking: Created updated booking with id=${updatedBooking.id}');
-
     try {
       _error = null;
-      debugPrint(
-          'BookingViewModel.updateBooking: Calling syncManager.updateBooking');
       await _syncManager.updateBooking(updatedBooking);
-      debugPrint(
-          'BookingViewModel.updateBooking: Successfully updated booking');
       await load(roomId: _activeRoomId ?? roomId);
       return true;
     } on BookingConflictException catch (e) {
-      debugPrint(
-          'BookingViewModel.updateBooking: BookingConflictException - ${e.message}');
       _error = e.message;
       notifyListeners();
       return false;
-    } catch (e, stackTrace) {
-      debugPrint('BookingViewModel.updateBooking: Exception - $e');
-      debugPrint('BookingViewModel.updateBooking: StackTrace - $stackTrace');
+    } on FirebaseException catch (e) {
+      return _handleFirebaseWriteError(
+        e,
+        reloadRoomId: _activeRoomId ?? roomId,
+      );
+    } catch (_) {
       _error = 'Unable to update booking. Please try again.';
       notifyListeners();
       return false;
@@ -176,24 +168,38 @@ class BookingViewModel extends ChangeNotifier {
   }
 
   Future<bool> cancelBooking(String bookingId) async {
-    debugPrint(
-        'BookingViewModel.cancelBooking called with: bookingId=$bookingId');
-
+    _infoMessage = null;
     try {
       _error = null;
       await _syncManager.updateBookingStatus(
           bookingId, db.BookingStatus.cancelled);
-      debugPrint(
-          'BookingViewModel.cancelBooking: Successfully cancelled booking');
       await load(roomId: _activeRoomId);
       return true;
-    } catch (e, stackTrace) {
-      debugPrint('BookingViewModel.cancelBooking: Exception - $e');
-      debugPrint('BookingViewModel.cancelBooking: StackTrace - $stackTrace');
+    } on FirebaseException catch (e) {
+      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } catch (_) {
       _error = 'Unable to cancel booking. Please try again.';
       notifyListeners();
       return false;
     }
+  }
+
+  Future<bool> _handleFirebaseWriteError(
+    FirebaseException e, {
+    String? reloadRoomId,
+  }) async {
+    if (e.code == 'permission-denied' || e.code == 'unauthenticated') {
+      _error = e.code == 'permission-denied'
+          ? 'You do not have permission to perform this action.'
+          : 'Please sign in again.';
+      notifyListeners();
+      return false;
+    }
+    _error = null;
+    _infoMessage = 'Saved offline, will sync';
+    _onOfflineSave?.call();
+    await load(roomId: reloadRoomId);
+    return true;
   }
 
   void clearError() {
@@ -203,5 +209,13 @@ class BookingViewModel extends ChangeNotifier {
     }
   }
 
-  String _generateId() => DateTime.now().microsecondsSinceEpoch.toString();
+  void clearMessages() {
+    if (_error != null || _infoMessage != null) {
+      _error = null;
+      _infoMessage = null;
+      notifyListeners();
+    }
+  }
+
+  String _generateId() => _uuid.v4();
 }

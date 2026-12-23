@@ -419,7 +419,7 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Tests (emulator): double booking of one slot fails; overlapping multi-slot booking fails; owner can't self-confirm in approval mode; admin can; non-admin can't change `role` or settings; deactivated user can't book.
 - Acceptance: `A-RULES` + `A-TEST`.
 
-### [ ] M6-02 Sync outbox
+### [x] M6-02 Sync outbox
 - Files (owned): `lib/core/database/local_database.dart`, `database_sync_manager.dart`, `firestore_service.dart`, models, new `lib/core/database/sync_coordinator.dart`, related tests.
 - Behaviour: schema v6 adds the pending operation (create, update, status, delete), attempt count and last error, with a tested v5→v6 migration; push runs before pull, one row at a time, and one failing row doesn't block the rest; `pending_delete` rows are sent as deletes and then purged; deleted rows are hidden from lists and conflict checks; pull merges without overwriting unsent edits and removes rows deleted in the cloud; re-sync on sign-in, on app resume and on a backoff timer; logout clears local data; booking ids are UUIDs (generated without a new package if possible; otherwise stop and ask); an offline save reports "Saved offline, will sync".
 - Tests: everything in the behaviour list, each with its own test.

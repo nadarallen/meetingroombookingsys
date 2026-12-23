@@ -7,7 +7,21 @@ class SyncStatus {
   static const failed = 'failed';
 }
 
-enum BookingStatus { pending, confirmed, cancelled }
+class PendingOp {
+  static const create = 'create';
+  static const update = 'update';
+  static const status = 'status';
+  static const delete = 'delete';
+}
+
+enum BookingStatus {
+  pending,
+  confirmed,
+  rejected,
+  cancelled,
+  completed,
+  noShow,
+}
 
 BookingStatus bookingStatusFromString(String value) {
   return BookingStatus.values.firstWhere(
@@ -30,6 +44,9 @@ class Booking {
     DateTime? updatedAt,
     this.metadata = const {},
     this.syncStatus = SyncStatus.synced,
+    this.pendingOp,
+    this.syncAttempts = 0,
+    this.lastSyncError,
     this.noShowRiskScore,
     this.checkedIn,
   })  : createdAt = createdAt ?? DateTime.now(),
@@ -47,6 +64,9 @@ class Booking {
   final DateTime updatedAt;
   final Map<String, dynamic> metadata;
   final String syncStatus;
+  final String? pendingOp;
+  final int syncAttempts;
+  final String? lastSyncError;
   final int? noShowRiskScore;
   final bool? checkedIn;
 
@@ -63,6 +83,11 @@ class Booking {
     DateTime? updatedAt,
     Map<String, dynamic>? metadata,
     String? syncStatus,
+    String? pendingOp,
+    bool clearPendingOp = false,
+    int? syncAttempts,
+    String? lastSyncError,
+    bool clearLastSyncError = false,
     int? noShowRiskScore,
     bool? checkedIn,
   }) {
@@ -79,6 +104,10 @@ class Booking {
       updatedAt: updatedAt ?? this.updatedAt,
       metadata: metadata ?? this.metadata,
       syncStatus: syncStatus ?? this.syncStatus,
+      pendingOp: clearPendingOp ? null : (pendingOp ?? this.pendingOp),
+      syncAttempts: syncAttempts ?? this.syncAttempts,
+      lastSyncError:
+          clearLastSyncError ? null : (lastSyncError ?? this.lastSyncError),
       noShowRiskScore: noShowRiskScore ?? this.noShowRiskScore,
       checkedIn: checkedIn ?? this.checkedIn,
     );
@@ -98,6 +127,9 @@ class Booking {
       'updated_at': updatedAt.millisecondsSinceEpoch,
       'metadata': jsonEncode(metadata),
       'sync_status': syncStatus,
+      'pending_op': pendingOp,
+      'sync_attempts': syncAttempts,
+      'last_sync_error': lastSyncError,
       'no_show_risk_score': noShowRiskScore,
       'checked_in': checkedIn == true ? 1 : 0,
     };
@@ -125,6 +157,9 @@ class Booking {
       ),
       metadata: _decodeMetadata(map['metadata'] as String?),
       syncStatus: map['sync_status'] as String? ?? SyncStatus.synced,
+      pendingOp: map['pending_op'] as String?,
+      syncAttempts: (map['sync_attempts'] as num?)?.toInt() ?? 0,
+      lastSyncError: map['last_sync_error'] as String?,
       noShowRiskScore: map['no_show_risk_score'] as int?,
       checkedIn: (map['checked_in'] as num?)?.toInt() == 1,
     );

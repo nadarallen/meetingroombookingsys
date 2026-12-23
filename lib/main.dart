@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/database/database_sync_manager.dart';
 import 'core/database/firestore_service.dart';
 import 'core/database/local_database.dart';
+import 'core/database/sync_coordinator.dart';
 import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_notifier.dart';
@@ -32,21 +33,26 @@ Future<void> main() async {
     localDatabase: localDatabase,
     remoteService: firestoreService,
   );
-
-  try {
-    await syncManager.initialize();
-    await syncManager.pushPendingChanges();
-  } catch (_) {
-    // Offline mode: pending changes remain queued locally.
-  }
+  late final SyncCoordinator syncCoordinator;
+  final authViewModel = AuthViewModel(
+    authRepository,
+    prefs,
+    onLogout: () => syncCoordinator.handleLogout(),
+  );
+  syncCoordinator = SyncCoordinator(
+    syncManager: syncManager,
+    authViewModel: authViewModel,
+  );
+  await authViewModel.init();
+  syncCoordinator.start();
 
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
-        ChangeNotifierProvider(
-            create: (_) => AuthViewModel(authRepository, prefs)..init()),
+        ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
         Provider<DatabaseSyncManager>.value(value: syncManager),
+        Provider<SyncCoordinator>.value(value: syncCoordinator),
         Provider<LocalDatabase>.value(value: localDatabase),
         Provider<FirestoreService>.value(value: firestoreService),
         Provider<StorageService>.value(value: storageService),

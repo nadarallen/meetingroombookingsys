@@ -275,10 +275,11 @@ class _EditBookingPageState extends State<EditBookingPage> {
     if (!context.mounted) return;
 
     if (success) {
+      final notice = vm.infoMessage ?? 'Booking updated successfully.';
+      vm.clearMessages();
       messenger
         ..clearSnackBars()
-        ..showSnackBar(
-            const SnackBar(content: Text('Booking updated successfully.')));
+        ..showSnackBar(SnackBar(content: Text(notice)));
       navigator.pop(true);
     } else {
       final message = vm.error ?? 'Unable to update booking.';
@@ -316,8 +317,10 @@ class _EditBookingPageState extends State<EditBookingPage> {
 
       if (context.mounted) {
         if (success) {
+          final notice = vm.infoMessage ?? 'Booking cancelled successfully.';
+          vm.clearMessages();
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Booking cancelled successfully.')),
+            SnackBar(content: Text(notice)),
           );
           Navigator.of(context).pop(true);
         } else {
@@ -355,7 +358,11 @@ class _EditBookingPageState extends State<EditBookingPage> {
         return Colors.orange;
       case db.BookingStatus.confirmed:
         return Colors.green;
+      case db.BookingStatus.completed:
+        return Colors.blueGrey;
+      case db.BookingStatus.rejected:
       case db.BookingStatus.cancelled:
+      case db.BookingStatus.noShow:
         return Colors.red;
     }
   }
@@ -366,8 +373,13 @@ class _EditBookingPageState extends State<EditBookingPage> {
         return Icons.schedule;
       case db.BookingStatus.confirmed:
         return Icons.check_circle;
+      case db.BookingStatus.completed:
+        return Icons.task_alt;
+      case db.BookingStatus.rejected:
       case db.BookingStatus.cancelled:
         return Icons.cancel;
+      case db.BookingStatus.noShow:
+        return Icons.person_off;
     }
   }
 }

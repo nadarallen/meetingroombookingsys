@@ -192,9 +192,11 @@ class _NewBookingPageState extends State<NewBookingPage> {
     if (!context.mounted) return;
 
     if (success) {
+      final notice = vm.infoMessage ?? 'Booking created.';
+      vm.clearMessages();
       messenger
         ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('Booking created.')));
+        ..showSnackBar(SnackBar(content: Text(notice)));
       navigator.pop(true);
     } else {
       final message = vm.error ?? 'Unable to create booking.';

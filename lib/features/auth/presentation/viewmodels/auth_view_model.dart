@@ -16,10 +16,15 @@ enum AuthOperation {
 }
 
 class AuthViewModel extends ChangeNotifier {
-  AuthViewModel(this._repository, this._preferences);
+  AuthViewModel(
+    this._repository,
+    this._preferences, {
+    Future<void> Function()? onLogout,
+  }) : _onLogout = onLogout;
 
   final AuthRepository _repository;
   final SharedPreferences _preferences;
+  final Future<void> Function()? _onLogout;
 
   static const _rememberKey = 'remember_me';
   static const _rememberEmailKey = 'remember_me_email';
@@ -164,6 +169,7 @@ class AuthViewModel extends ChangeNotifier {
     _setError(null);
     try {
       await _repository.logout();
+      await _onLogout?.call();
       _setInfo('Signed out.');
       return true;
     } on AuthFailure catch (e) {

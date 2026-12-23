@@ -544,5 +544,179 @@ void main() {
       expect(recommended.map((r) => r.room.id), ['room-1']);
       expect(heatmap, {start.hour: 1.0});
     });
+
+    test('initialize runs push before pull', () async {
+      final calls = <String>[];
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.createBookingWithConflictCheck(any()))
+          .thenAnswer((_) async {
+        calls.add('push');
+      });
+      when(() => mockRemote.fetchRooms()).thenAnswer((_) async {
+        calls.add('pull:rooms');
+        return [];
+      });
+      when(() => mockRemote.fetchAmenities()).thenAnswer((_) async {
+        calls.add('pull:amenities');
+        return [];
+      });
+      when(() => mockRemote.fetchUsers()).thenAnswer((_) async {
+        calls.add('pull:users');
+        return [];
+      });
+      when(() => mockRemote.fetchBookings()).thenAnswer((_) async {
+        calls.add('pull:bookings');
+        return [];
+      });
+
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      await localDb.upsertBooking(
+        aBooking(
+          id: 'b-queued',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.create,
+        ),
+      );
+
+      final manager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      addTearDown(manager.dispose);
+
+      await manager.initialize(enableListeners: false);
+
+      expect(calls.first, 'push');
+      expect(calls.indexOf('push'), lessThan(calls.indexOf('pull:bookings')));
+    });
+
+    test(
+        'pushPendingChanges processes one row at a time and one failing row does not block the rest',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.createBookingWithConflictCheck(any()))
+          .thenAnswer((inv) async {
+        final booking = inv.positionalArguments.single as Booking;
+        if (booking.id == 'b-1-transient') {
+          throw FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'unavailable',
+          );
+        }
+        if (booking.id == 'b-2-conflict') {
+          throw BookingConflictException('Slot taken');
+        }
+      });
+
+      final manager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+      addTearDown(manager.dispose);
+
+      final t0 = DateTime.utc(2026, 6, 15, 9, 0);
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      await localDb.upsertBookings([
+        aBooking(
+          id: 'b-1-transient',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.create,
+          updatedAt: t0,
+        ),
+        aBooking(
+          id: 'b-2-conflict',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.create,
+          updatedAt: t0.add(const Duration(seconds: 1)),
+        ),
+        aBooking(
+          id: 'b-3-ok',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.create,
+          updatedAt: t0.add(const Duration(seconds: 2)),
+        ),
+      ]);
+
+      await manager.pushPendingChanges();
+
+      final row1 = await localDb.getBookingById('b-1-transient');
+      final row2 = await localDb.getBookingById('b-2-conflict');
+      final row3 = await localDb.getBookingById('b-3-ok');
+
+      expect(row1?.syncStatus, SyncStatus.pendingUp);
+      expect(row1?.syncAttempts, 1);
+      expect(row1?.lastSyncError, 'unavailable');
+
+      expect(row2?.syncStatus, SyncStatus.failed);
+      expect(row2?.syncAttempts, 1);
+      expect(row2?.lastSyncError, 'conflict');
+
+      expect(row3?.syncStatus, SyncStatus.synced);
+      expect(row3?.pendingOp, isNull);
+      expect(row3?.syncAttempts, 0);
+      expect(row3?.lastSyncError, isNull);
+    });
+
+    test(
+        'pull merges without overwriting unsent edits and removes rows deleted in the cloud',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      await localDb.upsertBookings([
+        aBooking(
+          id: 'b-unsent-edit',
+          title: 'Local Draft Title',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.update,
+        ),
+        aBooking(
+          id: 'b-unsent-create',
+          title: 'Offline New',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.create,
+        ),
+        aBooking(
+          id: 'b-cloud-deleted',
+          title: 'Deleted Remotely',
+          syncStatus: SyncStatus.synced,
+        ),
+      ]);
+
+      // Cloud has stale title for b-unsent-edit, plus a new remote booking, and lacks b-cloud-deleted.
+      await remoteService.upsertBooking(
+        aBooking(id: 'b-unsent-edit', title: 'Stale Cloud Title'),
+      );
+      await remoteService.upsertBooking(
+        aBooking(id: 'b-cloud-new', title: 'Created Elsewhere'),
+      );
+
+      await syncManager.syncFromCloud();
+
+      expect((await localDb.getBookingById('b-unsent-edit'))?.title,
+          'Local Draft Title');
+      expect((await localDb.getBookingById('b-unsent-create'))?.title,
+          'Offline New');
+      expect(await localDb.getBookingById('b-cloud-deleted'), isNull);
+      expect((await localDb.getBookingById('b-cloud-new'))?.title,
+          'Created Elsewhere');
+    });
+
+    test('clearLocalData wipes local tables and resets initialized state',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      await localDb.upsertBooking(aBooking(id: 'b-1'));
+      await syncManager.initialize(enableListeners: true);
+      expect(syncManager.isInitialized, isTrue);
+
+      await syncManager.clearLocalData();
+
+      expect(syncManager.isInitialized, isFalse);
+      expect(await localDb.getRooms(), isEmpty);
+      expect(await localDb.getUsers(), isEmpty);
+      expect(await localDb.getBookings(), isEmpty);
+    });
   });
 }

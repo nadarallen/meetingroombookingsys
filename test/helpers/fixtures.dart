@@ -91,6 +91,9 @@ Booking aBooking({
   DateTime? updatedAt,
   Map<String, dynamic> metadata = const {'source': 'test'},
   String syncStatus = SyncStatus.synced,
+  String? pendingOp,
+  int syncAttempts = 0,
+  String? lastSyncError,
   int? noShowRiskScore,
   bool? checkedIn = false,
 }) {
@@ -109,6 +112,9 @@ Booking aBooking({
     updatedAt: updatedAt ?? _defaultBaseTime,
     metadata: metadata,
     syncStatus: syncStatus,
+    pendingOp: pendingOp,
+    syncAttempts: syncAttempts,
+    lastSyncError: lastSyncError,
     noShowRiskScore: noShowRiskScore,
     checkedIn: checkedIn,
   );
