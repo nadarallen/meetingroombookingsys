@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 
@@ -102,5 +103,20 @@ void main() {
       expect(bookingStatusFromString('cancelled'), BookingStatus.cancelled);
       expect(bookingStatusFromString('unknown'), BookingStatus.pending);
     });
+  });
+
+  test('fromCloudMap keeps times stored as Firestore Timestamps', () {
+    final start = DateTime.utc(2030, 5, 6, 9, 30);
+    final end = DateTime.utc(2030, 5, 6, 10, 30);
+    final cloud = aBooking().toCloudMap()
+      ..['startTime'] = Timestamp.fromDate(start)
+      ..['endTime'] = Timestamp.fromDate(end)
+      ..['createdAt'] = Timestamp.fromDate(start)
+      ..['updatedAt'] = Timestamp.fromDate(end);
+    final booking = Booking.fromCloudMap('bk-ts', cloud);
+    expect(booking.startTime.toUtc(), start);
+    expect(booking.endTime.toUtc(), end);
+    expect(booking.createdAt.toUtc(), start);
+    expect(booking.updatedAt.toUtc(), end);
   });
 }

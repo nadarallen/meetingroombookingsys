@@ -8,7 +8,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 - **Last verified state (2026-12-23, `t3/mrbs-m4-m5` = M4-01..03):** format clean; analyze 0 errors/warnings (41 pre-existing infos); flutter tests 112/112; coverage gates, secret scan, AI/Maps define check, `verify_release.sh` tests, and release APK builds (throwaway key + debug fallback) all pass. UNVERIFIED: `actionlint` (not installed), integration test on emulator, real tag release run (awaits U-1, U-2, U-4, U-5, U-6). `functions/` lint and tsc fail on the template (D7); the CI `functions` job is `continue-on-error`.
 - **User actions:** U-1..U-6 per `docs/RELEASING.md` (save live rules, `firebase deploy --only firestore:rules`, audit admins, enable secret scanning/push protection/immutable releases, set `MRBS_*` secrets + `MRBS_CERT_SHA256` var, push tag). U-7 in M5.
 - **Next action:** Final `qa-reviewer` review (M5 exit gate). M5-01 is user-assisted: pending U-7 (screenshots, demo GIF).
-- **Found while writing docs (2026-12-23, not fixed):** `Booking.fromCloudMap` drops Firestore `Timestamp` values (cloud-read bookings get the current time; confirmed with a throwaway test). Fix before tagging v1.0.0. Other defects are listed in README "Limitations".
+- **Fixed (2026-12-23):** `Booking.fromCloudMap` and `AppUser.fromCloudMap` now convert Firestore `Timestamp` values; a FirestoreService read-back test checks start and end times. Other defects are listed in README "Limitations".
 - **Blockers:** none (remote `main` is pushed and CI has run; signed tag release awaits user actions U-1..U-6).
 
 ## Board

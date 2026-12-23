@@ -184,7 +184,21 @@ class Booking {
     if (value is int) {
       return DateTime.fromMillisecondsSinceEpoch(value);
     }
+    final fromTs = _timestampToDate(value);
+    if (fromTs != null) return fromTs;
     final parsed = DateTime.tryParse(value.toString());
     return parsed ?? DateTime.now();
+  }
+
+  /// Firestore returns stored dates as `Timestamp`. Models don't import
+  /// cloud_firestore, so call its `toDate()` dynamically.
+  static DateTime? _timestampToDate(dynamic value) {
+    if (value is String || value is num) return null;
+    try {
+      final date = (value as dynamic).toDate();
+      return date is DateTime ? date.toLocal() : null;
+    } on NoSuchMethodError {
+      return null;
+    }
   }
 }

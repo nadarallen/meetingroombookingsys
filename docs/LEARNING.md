@@ -36,7 +36,7 @@ The layering is not uniform: auth has a repository interface, while booking view
 
 **Limits (be ready to say these):**
 
-- `Booking.fromCloudMap` does not handle Firestore `Timestamp`, so a booking read from the cloud gets the current time as its start and end. This is the most serious defect. The fix is to convert with `Timestamp.toDate()` and add a round-trip test that asserts the times.
+- Fixed: `Booking.fromCloudMap` and `AppUser.fromCloudMap` once ignored Firestore `Timestamp` values, so a booking read from the cloud got the current time as its start and end. They now convert with `toDate()`, and a test writes a booking to Firestore, reads it back and checks both times.
 - The Firestore overlap query runs inside `runTransaction` but not through the transaction object, so it is not isolated. Two clients can both pass the check.
 - `pushPendingChanges()` treats every unsynced row as a create, so a `pending_delete` tombstone would be written back, and `failed` rows are retried.
 - `initialize()` downloads before pushing, and upserts replace rows, so an unsent local edit can be overwritten.
@@ -78,7 +78,7 @@ Two caveats: the fix is live only after `firebase deploy --only firestore:rules`
 | Rules | `@firebase/rules-unit-testing` on the emulator, project `demo-mrbs` | Only the emulator evaluates the real rules |
 | App flow | `integration_test/app_flow_test.dart` | Manual CI job |
 
-**Fakes versus the emulator.** Fakes are fast and need no Java or Node, but they imitate Firestore: they do not enforce these rules, indexes or real transaction contention. So anything about permissions goes to the emulator. Coverage shows which lines ran, not whether the assertions were meaningful; the timestamp defect above survived an 81% core-logic figure because no test checked the times after a cloud read.
+**Fakes versus the emulator.** Fakes are fast and need no Java or Node, but they imitate Firestore: they do not enforce these rules, indexes or real transaction contention. So anything about permissions goes to the emulator. Coverage shows which lines ran, not whether the assertions were meaningful; the timestamp defect above (now fixed) survived an 81% core-logic figure because no test checked the times after a cloud read.
 
 ## 5. CI and signing
 
@@ -92,7 +92,7 @@ Two caveats: the fix is live only after `firebase deploy --only firestore:rules`
 | Minutes | Read | Look for |
 |---|---|---|
 | 0-4 | `lib/main.dart`, `app_router.dart` | Wiring and redirects |
-| 4-9 | `models/booking.dart` | Local and cloud mappings; find the timestamp defect |
+| 4-9 | `models/booking.dart` | Local and cloud mappings; see how cloud `Timestamp` values are converted |
 | 9-15 | `database_sync_manager.dart` | Write order and failure paths |
 | 15-19 | `local_database.dart`, `firestore_service.dart` | Migrations, overlap queries |
 | 19-23 | `booking_view_model.dart`, `auth_view_model.dart` | Loading and error state |
@@ -110,7 +110,7 @@ Two caveats: the fix is live only after `firebase deploy --only firestore:rules`
 7. **What happens to a rejected booking?** It is kept locally as `failed` and the view model shows the conflict message.
 8. **How are schema changes handled?** A version number (5) and ordered migrations in `_onUpgrade`; version 5 adds indexes.
 9. **Why UTC in the cloud?** So devices in different time zones agree on the instant; display converts to local time.
-10. **What is the Timestamp bug?** Firestore returns `Timestamp`, the parser expects `DateTime`, `int` or a date string, and its fallback is `DateTime.now()`. A silent fallback hid a type error; it should fail loudly.
+10. **What was the Timestamp bug?** Firestore returns `Timestamp`, but the parser expected `DateTime`, `int` or a date string and fell back to `DateTime.now()`. The silent fallback hid a type error. The fix converts `Timestamp` with `toDate()`, and a read-back test checks the times.
 11. **How does routing react to sign-out?** `GoRouter` takes the auth view model as `refreshListenable` and re-runs the redirect.
 12. **Is the admin route guard security?** No. It is user experience; the rules enforce access.
 13. **Why is a committed Firebase key acceptable?** It is a client identifier. Rules and key restrictions control access.
@@ -124,7 +124,7 @@ Two caveats: the fix is live only after `firebase deploy --only firestore:rules`
 21. **Why must users uninstall an older debug build?** Android only upgrades an app signed with the same certificate.
 22. **Is the ML really machine learning?** No. They are weighted rules over booking history.
 23. **Does the admin broadcast work?** No. It waits, logs and reports success without sending to other devices. Real delivery needs a trusted server with FCM.
-24. **What would you fix first?** The timestamp conversion, then the sync queue, then atomic conflict detection.
+24. **What would you fix first?** The sync queue, then atomic conflict detection.
 
 ## 8. What I'd do next
 

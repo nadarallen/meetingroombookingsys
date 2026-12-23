@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/models/app_user.dart';
 
@@ -79,5 +80,15 @@ void main() {
       expect(cloud.isActive, isTrue);
       expect(cloud.isAdmin, isFalse);
     });
+  });
+
+  test('fromCloudMap keeps dates stored as Firestore Timestamps', () {
+    final created = DateTime.utc(2030, 1, 2, 3, 4);
+    final cloud = anAppUser().toCloudMap()
+      ..['createdAt'] = Timestamp.fromDate(created)
+      ..['updatedAt'] = Timestamp.fromDate(created);
+    final user = AppUser.fromCloudMap('u-ts', cloud);
+    expect(user.createdAt.toUtc(), created);
+    expect(user.updatedAt.toUtc(), created);
   });
 }

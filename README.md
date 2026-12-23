@@ -88,7 +88,6 @@ See [SECURITY.md](SECURITY.md) for reporting, the Firebase security model and kn
 
 Known defects:
 
-- **Bookings read from Firestore lose their start and end times.** `Booking.fromCloudMap` does not convert Firestore `Timestamp` values and falls back to the current time, so synced bookings show wrong times.
 - Sync can overwrite unsent local edits with the cloud copy, and a queued delete is re-sent as a create.
 - The double-booking check is not atomic: two devices booking at the same moment can both succeed.
 - Queued changes are retried only when the app starts, and the first cloud sync is not retried after you sign in.

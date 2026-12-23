@@ -110,4 +110,21 @@ void main() {
       expect((ts as Timestamp).toDate().toUtc(), updatedAt);
     });
   });
+
+  test('a booking read back from Firestore keeps its start and end times',
+      () async {
+    final start = DateTime.utc(2030, 5, 6, 9, 30);
+    final end = DateTime.utc(2030, 5, 6, 10, 45);
+    await service.upsertBooking(
+      aBooking(id: 'b-times', startTime: start, endTime: end),
+    );
+
+    final stored = await firestore.collection('bookings').doc('b-times').get();
+    expect(stored.data()!['startTime'], isA<Timestamp>());
+
+    final bookings = await service.fetchBookings();
+    final readBack = bookings.singleWhere((b) => b.id == 'b-times');
+    expect(readBack.startTime.toUtc(), start);
+    expect(readBack.endTime.toUtc(), end);
+  });
 }
