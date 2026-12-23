@@ -14,7 +14,9 @@ import '../../features/rooms/presentation/pages/room_list_page.dart';
 import '../../features/rooms/presentation/pages/room_map_page.dart';
 import '../../features/chat/presentation/pages/chat_page.dart';
 import '../../features/splash/splash_page.dart';
+import '../../features/admin/presentation/pages/admin_analytics_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard_page.dart';
+import '../../features/admin/presentation/pages/user_management_page.dart';
 import '../database/database_sync_manager.dart';
 import '../database/local_database.dart';
 
@@ -123,6 +125,24 @@ class AppRouter {
           GoRoute(
             path: 'admin',
             builder: (context, state) => const AdminDashboardPage(),
+            // These pages are also dashboard tabs, so they have no app bar of
+            // their own. The redirect above guards every /admin/ route.
+            routes: [
+              GoRoute(
+                path: 'users',
+                builder: (context, state) => Scaffold(
+                  appBar: AppBar(title: const Text('User Management')),
+                  body: const UserManagementPage(),
+                ),
+              ),
+              GoRoute(
+                path: 'analytics',
+                builder: (context, state) => Scaffold(
+                  appBar: AppBar(title: const Text('Analytics')),
+                  body: const AdminAnalyticsPage(),
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -230,15 +230,6 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 12),
           _buildActionCard(
             context: context,
-            icon: Icons.settings,
-            title: 'System Settings',
-            subtitle: 'Configure system preferences',
-            color: Colors.orange,
-            onTap: () => context.go('/admin/settings'),
-          ),
-          const SizedBox(height: 12),
-          _buildActionCard(
-            context: context,
             icon: Icons.analytics,
             title: 'Analytics',
             subtitle: 'View usage statistics and reports',
