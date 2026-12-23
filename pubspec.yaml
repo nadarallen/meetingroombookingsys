@@ -2,7 +2,7 @@ name: meeting_room_booking
 description: A Meeting Room Booking System Flutter app using Clean Architecture and MVVM with Provider.
 publish_to: 'none'
 
-version: 0.1.0+1
+version: 1.0.0+2
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

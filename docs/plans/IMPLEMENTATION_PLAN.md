@@ -348,7 +348,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 - Tests: `bash -n` on the scripts, and `actionlint` if available.
 - Acceptance: `A-ALL`.
 
-### [ ] M4-03 Version and changelog for v1.0.0
+### [x] M4-03 Version and changelog for v1.0.0
 - Requirements: CI-4.
 - Files (owned): `pubspec.yaml` (`version: 1.0.0+2` only), `CHANGELOG.md`.
 - Precondition: D2 is answered (yes or no). If it isn't, stop and write it into the Blockers.

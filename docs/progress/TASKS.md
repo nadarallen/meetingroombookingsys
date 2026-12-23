@@ -3,11 +3,11 @@
 _Owner: coordinator. Read this first in every session. Detail goes in linked files, so keep this one short._
 
 ## Handoff
-- **Goal right now:** M4 (signed release) is next; PAUSED on the portfolio coordinator's instruction (Antigravity slots go to other projects). Resume only on "GO" from the portfolio thread.
+- **Goal right now:** M4 (signed release) complete on `t3/mrbs-m4-m5`; awaiting coordinator exit-gate review before M5.
 - **Decisions (user, 2026-12-16):** D2 = YES (user deploys rules, U-6). D6 = default. D1 = MIT. D3–D5, D7, D8 = defaults.
-- **Last verified state (2026-12-17, local main = M0+M1+M2+M3):** format clean; analyze 0 errors/warnings; flutter tests 112/112; coverage covered-set 81.0%, overall 44.9%; rules tests 18/18; secret scan and hygiene tests pass. UNVERIFIED: APK build, integration test, actionlint, any real CI run. `functions/` lint and tsc fail on the template (D7); the CI `functions` job is `continue-on-error`.
-- **User actions:** U-6 deploy rules, then audit `users` for unexpected `role == 'admin'` accounts. U-1..U-5, U-7 per the plan.
-- **Next action:** M4-01..03 brief (signing, release workflow, v1.0.0 changelog). Then M5.
+- **Last verified state (2026-12-23, `t3/mrbs-m4-m5` = M4-01..03):** format clean; analyze 0 errors/warnings (41 pre-existing infos); flutter tests 112/112; coverage gates, secret scan, AI/Maps define check, `verify_release.sh` tests, and release APK builds (throwaway key + debug fallback) all pass. UNVERIFIED: `actionlint` (not installed), integration test on emulator, real tag release run (awaits U-1, U-2, U-4, U-5, U-6). `functions/` lint and tsc fail on the template (D7); the CI `functions` job is `continue-on-error`.
+- **User actions:** U-1..U-6 per `docs/RELEASING.md` (save live rules, `firebase deploy --only firestore:rules`, audit admins, enable secret scanning/push protection/immutable releases, set `MRBS_*` secrets + `MRBS_CERT_SHA256` var, push tag). U-7 in M5.
+- **Next action:** Coordinator review of M4 exit gate. Then M5-01..03.
 - **Blockers:** push of `main` awaits the user (unpushed commit `70119c5` has a local home path in history). First real CI run happens only after a push.
 
 ## Board
@@ -21,7 +21,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M1 | Tests: unit, widget, integration, coverage (M1-01..08) | implementation (Antigravity) | test/**, integration_test/**, tool/**, seams listed | done \| M1-01..08 done; 109/109 tests pass; covered-set 80.9% (min 70), all 42.6% (min 30); integration UNVERIFIED |
 | M2 | CI and secret scan (M2-01..02) | implementation | .github/**, tool/** | done | M2-01..02 done; CI workflow + Dependabot + secret scan |
 | M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | done \| M3-01..03 done (check_no_ai_defines.sh wired in CI; APK UNVERIFIED) |
-| M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | in progress | M4-01, M4-02 done (verify_release tests pass; actionlint not installed) |
+| M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | done | M4-01..03 done; awaiting coordinator review |
 | M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | todo | — |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
 
