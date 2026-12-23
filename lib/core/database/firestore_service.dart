@@ -374,10 +374,14 @@ class FirestoreService {
         updates['checkedIn'] = checkedIn;
       }
 
-      if (snap.exists) {
-        transaction.update(bookingRef, updates);
-      } else {
+      if (!snap.exists) {
+        if (status == BookingStatus.cancelled) {
+          // Cloud doc is absent; avoid writing a partial 'cancelled' document.
+          return;
+        }
         transaction.set(bookingRef, updates, SetOptions(merge: true));
+      } else {
+        transaction.update(bookingRef, updates);
       }
       for (final lockRef in locksToDelete) {
         transaction.delete(lockRef);

@@ -147,21 +147,12 @@ class DatabaseSyncManager {
         b.pendingOp != PendingOp.delete)) {
       try {
         if (booking.status == BookingStatus.cancelled) {
-          // A cancellation frees a slot, so it needs no conflict check.
-          if (booking.pendingOp == PendingOp.status) {
+          // Never push an unsynced create as a new 'cancelled' cloud document.
+          if (booking.pendingOp != PendingOp.create) {
             await remoteService.updateBookingStatus(
               booking.id,
               BookingStatus.cancelled,
               updatedAt: booking.updatedAt,
-            );
-          } else {
-            await remoteService.upsertBooking(
-              booking.copyWith(
-                syncStatus: SyncStatus.synced,
-                clearPendingOp: true,
-                syncAttempts: 0,
-                clearLastSyncError: true,
-              ),
             );
           }
           await localDatabase.markBookingSynced(booking.id);

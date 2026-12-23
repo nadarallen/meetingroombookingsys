@@ -866,5 +866,137 @@ void main() {
             BookingStatus.completed);
       });
     });
+
+    group('pre-M6-04 sync and approval invariants', () {
+      test(
+          'booking created offline then cancelled before sync is not pushed as a new cancelled doc and does not block queue',
+          () async {
+        await localDb.upsertRoom(aRoom(id: 'room-1'));
+        await localDb.upsertUser(anAppUser(id: 'user-1'));
+        final t0 = DateTime.utc(2026, 7, 2, 9, 0);
+
+        await expectLater(
+          offlineManager().createBooking(
+            aBooking(
+              id: 'b-off-cancel',
+              startTime: t0,
+              endTime: t0.add(const Duration(minutes: 30)),
+              status: BookingStatus.pending,
+            ),
+          ),
+          throwsA(isA<FirebaseException>()),
+        );
+        // Cancelling while still offline queues the cancellation locally.
+        await expectLater(
+          offlineManager()
+              .updateBookingStatus('b-off-cancel', BookingStatus.cancelled),
+          throwsA(isA<FirebaseException>()),
+        );
+
+        // Also seed a legacy/crashed pendingUp+cancelled+create row and a
+        // pendingUp+cancelled+status row for a missing cloud doc, plus a valid
+        // pending create behind them to confirm queue isolation.
+        await localDb.upsertBookings([
+          aBooking(
+            id: 'b-off-legacy-cancel',
+            startTime: t0.add(const Duration(minutes: 30)),
+            endTime: t0.add(const Duration(hours: 1)),
+            status: BookingStatus.cancelled,
+            syncStatus: SyncStatus.pendingUp,
+            pendingOp: PendingOp.create,
+          ),
+          aBooking(
+            id: 'b-off-missing-cloud',
+            startTime: t0.add(const Duration(hours: 1)),
+            endTime: t0.add(const Duration(hours: 1, minutes: 30)),
+            status: BookingStatus.cancelled,
+            syncStatus: SyncStatus.pendingUp,
+            pendingOp: PendingOp.status,
+          ),
+        ]);
+
+        // Queue a valid offline booking behind them to ensure queue continues.
+        await expectLater(
+          offlineManager().createBooking(
+            aBooking(
+              id: 'b-off-next',
+              startTime: t0.add(const Duration(hours: 2)),
+              endTime: t0.add(const Duration(hours: 2, minutes: 30)),
+              status: BookingStatus.pending,
+            ),
+          ),
+          throwsA(isA<FirebaseException>()),
+        );
+
+        await syncManager.pushPendingChanges();
+
+        for (final id in [
+          'b-off-cancel',
+          'b-off-legacy-cancel',
+          'b-off-missing-cloud',
+        ]) {
+          expect(
+            (await firestore.collection('bookings').doc(id).get()).exists,
+            isFalse,
+          );
+          final row = await localDb.getBookingById(id);
+          expect(row?.syncStatus, SyncStatus.synced);
+          expect(row?.status, BookingStatus.cancelled);
+        }
+        expect(
+          (await firestore.collection('bookings').doc('b-off-next').get())
+              .exists,
+          isTrue,
+        );
+      });
+
+      test(
+          'approval mode writes pending on create, push, and update without self-confirming',
+          () async {
+        await remoteService.upsertAppSettings(
+          const AppSettings(confirmationMode: ConfirmationMode.approval),
+        );
+        await localDb.upsertRoom(aRoom(id: 'room-1'));
+        await localDb.upsertUser(anAppUser(id: 'user-1'));
+        final t0 = DateTime.utc(2026, 7, 2, 11, 0);
+
+        await syncManager.createBooking(
+          aBooking(
+            id: 'b-app-create',
+            startTime: t0,
+            endTime: t0.add(const Duration(minutes: 30)),
+            status: BookingStatus.pending,
+          ),
+        );
+        expect(await cloudStatus('b-app-create'), 'pending');
+        expect((await localDb.getBookingById('b-app-create'))?.status,
+            BookingStatus.pending);
+
+        await syncManager.updateBooking(
+          (await localDb.getBookingById('b-app-create'))!
+              .copyWith(title: 'Updated In Approval Mode'),
+        );
+        expect(await cloudStatus('b-app-create'), 'pending');
+        expect((await localDb.getBookingById('b-app-create'))?.status,
+            BookingStatus.pending);
+
+        // Offline create in approval mode also syncs as pending.
+        await expectLater(
+          offlineManager().createBooking(
+            aBooking(
+              id: 'b-app-offline',
+              startTime: t0.add(const Duration(hours: 1)),
+              endTime: t0.add(const Duration(hours: 1, minutes: 30)),
+              status: BookingStatus.pending,
+            ),
+          ),
+          throwsA(isA<FirebaseException>()),
+        );
+        await syncManager.pushPendingChanges();
+        expect(await cloudStatus('b-app-offline'), 'pending');
+        expect((await localDb.getBookingById('b-app-offline'))?.status,
+            BookingStatus.pending);
+      });
+    });
   });
 }

@@ -114,6 +114,15 @@ void main() {
       expect((ts as Timestamp).toDate().toUtc(), updatedAt);
     });
 
+    test(
+        'updateBookingStatus does not create a doc when cancelling missing doc',
+        () async {
+      await service.updateBookingStatus('b-missing', BookingStatus.cancelled);
+
+      final doc = await firestore.collection('bookings').doc('b-missing').get();
+      expect(doc.exists, isFalse);
+    });
+
     test('deleteBooking: a denied delete only fails if the booking exists',
         () async {
       // The owner rule also denies deleting a document that doesn't exist.
