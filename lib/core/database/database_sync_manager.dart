@@ -39,12 +39,7 @@ class DatabaseSyncManager {
 
   void _listenToRemoteChanges() {
     _bookingSubscription = remoteService.listenToBookings().listen(
-      (bookings) async {
-        final sanitized = bookings
-            .map((booking) => booking.copyWith(syncStatus: SyncStatus.synced))
-            .toList();
-        await localDatabase.upsertBookings(sanitized);
-      },
+      _applyRemoteBookings,
       onError: (Object error) {
         // Let caller decide how to surface this. For now it's a silent log.
       },
@@ -73,14 +68,44 @@ class DatabaseSyncManager {
     await localDatabase.upsertRooms(rooms);
     await localDatabase.upsertAmenities(amenities);
     await localDatabase.upsertUsers(users);
-    await localDatabase.upsertBookings(
-      bookings.map((b) => b.copyWith(syncStatus: SyncStatus.synced)).toList(),
-    );
+    await _applyRemoteBookings(bookings);
+  }
+
+  /// Caches cloud bookings without losing unsent local work: a queued delete or
+  /// edit wins over the cloud copy, but a cloud cancellation beats an edit.
+  Future<void> _applyRemoteBookings(List<Booking> bookings) async {
+    final unsent = {
+      for (final b in await localDatabase.getPendingBookings())
+        b.id: b.syncStatus,
+    };
+    bool apply(Booking b) {
+      final local = unsent[b.id];
+      if (local == SyncStatus.pendingDelete) return false;
+      return local != SyncStatus.pendingUp ||
+          b.status == BookingStatus.cancelled;
+    }
+
+    await localDatabase.upsertBookings([
+      for (final b in bookings.where(apply))
+        b.copyWith(syncStatus: SyncStatus.synced),
+    ]);
   }
 
   Future<void> pushPendingChanges() async {
     final pendingBookings = await localDatabase.getPendingBookings();
-    for (final booking in pendingBookings) {
+    // Deletes go first so the slots they free don't block queued creates.
+    for (final booking in pendingBookings
+        .where((b) => b.syncStatus == SyncStatus.pendingDelete)) {
+      try {
+        await remoteService.deleteBooking(booking.id);
+        await localDatabase.deleteBooking(booking.id);
+      } on FirebaseException {
+        // The tombstone stays queued; carry on with the other changes.
+      }
+    }
+
+    for (final booking in pendingBookings
+        .where((b) => b.syncStatus != SyncStatus.pendingDelete)) {
       try {
         await remoteService.createBookingWithConflictCheck(
           booking.copyWith(syncStatus: SyncStatus.synced),
@@ -260,18 +285,15 @@ class DatabaseSyncManager {
     final booking = await _findBookingLocally(id);
     if (booking == null) return;
 
-    await localDatabase.deleteBooking(id);
-    try {
-      await remoteService.deleteBooking(id);
-    } on FirebaseException {
-      // Requeue deletion by storing a tombstone entry.
-      final tombstone = booking.copyWith(
+    // Queue the tombstone first so an interrupted delete is retried.
+    await localDatabase.upsertBooking(
+      booking.copyWith(
         syncStatus: SyncStatus.pendingDelete,
         updatedAt: DateTime.now(),
-      );
-      await localDatabase.upsertBooking(tombstone);
-      rethrow;
-    }
+      ),
+    );
+    await remoteService.deleteBooking(id);
+    await localDatabase.deleteBooking(id);
   }
 
   Future<Booking?> _findBookingLocally(String id) async {

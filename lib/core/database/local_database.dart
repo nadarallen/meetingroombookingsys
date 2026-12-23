@@ -402,6 +402,7 @@ class LocalDatabase {
       where: '''
         room_id = ? 
         AND status != 'cancelled' 
+        AND sync_status != '${SyncStatus.pendingDelete}'
         AND id != ?
         AND (
           (start_time < ? AND end_time > ?) OR
@@ -444,8 +445,9 @@ class LocalDatabase {
     DateTime? to,
   }) async {
     final db = await database;
-    final whereClauses = <String>[];
-    final whereArgs = <Object>[];
+    // Queued deletes are gone as far as screens are concerned.
+    final whereClauses = <String>['sync_status != ?'];
+    final whereArgs = <Object>[SyncStatus.pendingDelete];
 
     if (roomId != null) {
       whereClauses.add('room_id = ?');
@@ -469,8 +471,8 @@ class LocalDatabase {
 
     final result = await db.query(
       _bookingsTable,
-      where: whereClauses.isEmpty ? null : whereClauses.join(' AND '),
-      whereArgs: whereArgs.isEmpty ? null : whereArgs,
+      where: whereClauses.join(' AND '),
+      whereArgs: whereArgs,
       orderBy: 'start_time ASC',
     );
     return result.map(Booking.fromLocalMap).toList();

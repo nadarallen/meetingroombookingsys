@@ -3,6 +3,9 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
+// Already installed with fake_cloud_firestore; test-only.
+// ignore: depend_on_referenced_packages
+import 'package:mock_exceptions/mock_exceptions.dart';
 
 import '../../helpers/test_helpers.dart';
 
@@ -108,6 +111,23 @@ void main() {
       final ts = doc.data()?['updatedAt'];
       expect(ts, isA<Timestamp>());
       expect((ts as Timestamp).toDate().toUtc(), updatedAt);
+    });
+
+    test('deleteBooking: a denied delete only fails if the booking exists',
+        () async {
+      // The owner rule also denies deleting a document that doesn't exist.
+      Future<void> delete(String id) {
+        whenCalling(Invocation.method(#delete, null))
+            .on(firestore.collection('bookings').doc(id))
+            .thenThrow(FirebaseException(
+                plugin: 'cloud_firestore', code: 'permission-denied'));
+        return service.deleteBooking(id);
+      }
+
+      await firestore.collection('bookings').doc('b-kept').set({'status': 'x'});
+
+      await expectLater(delete('b-kept'), throwsA(isA<FirebaseException>()));
+      await delete('b-missing');
     });
   });
 

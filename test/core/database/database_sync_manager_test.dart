@@ -360,5 +360,74 @@ void main() {
         SyncStatus.pendingDelete,
       );
     });
+
+    Future<bool> inCloud(String id) async =>
+        (await firestore.collection('bookings').doc(id).get()).exists;
+
+    Future<void> seedTombstone(String id) async {
+      await remoteService.upsertBooking(aBooking(id: id));
+      await localDb.upsertBooking(
+        aBooking(id: id, syncStatus: SyncStatus.pendingDelete),
+      );
+    }
+
+    test('a queued delete survives a restart and never reappears', () async {
+      await seedTombstone('b-del');
+
+      // Same order as main(): download, then push.
+      await syncManager.syncFromCloud();
+      expect(await localDb.getBookings(), isEmpty);
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+
+      expect(await inCloud('b-del'), isFalse);
+      expect(await localDb.getBookingById('b-del'), isNull);
+    });
+
+    test('a failed remote delete stays queued and is retried', () async {
+      await seedTombstone('b-retry');
+      final mockRemote = _MockFirestoreService();
+      var online = false;
+      when(() => mockRemote.deleteBooking(any())).thenAnswer((i) async {
+        if (!online) {
+          throw FirebaseException(
+              plugin: 'cloud_firestore', code: 'unavailable');
+        }
+        await remoteService.deleteBooking(i.positionalArguments.single);
+      });
+      final manager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+      );
+
+      await manager.pushPendingChanges();
+      expect((await localDb.getBookingById('b-retry'))?.syncStatus,
+          SyncStatus.pendingDelete);
+      expect(await inCloud('b-retry'), isTrue);
+      verifyNever(() => mockRemote.createBookingWithConflictCheck(any()));
+
+      online = true;
+      await manager.pushPendingChanges();
+      expect(await localDb.getBookingById('b-retry'), isNull);
+      expect(await inCloud('b-retry'), isFalse);
+    });
+
+    test('deleting a booking missing from the cloud purges it locally',
+        () async {
+      await localDb.upsertBooking(
+        aBooking(id: 'b-gone', syncStatus: SyncStatus.pendingDelete),
+      );
+
+      await syncManager.pushPendingChanges();
+
+      expect(await localDb.getBookingById('b-gone'), isNull);
+      expect(await inCloud('b-gone'), isFalse);
+    });
+
+    test('a queued delete does not block its slot', () async {
+      await seedTombstone('b-old');
+
+      expect(await localDb.hasBookingConflict(aBooking(id: 'b-new')), isFalse);
+    });
   });
 }

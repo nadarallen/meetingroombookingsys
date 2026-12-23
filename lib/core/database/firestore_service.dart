@@ -152,8 +152,18 @@ class FirestoreService {
     });
   }
 
+  /// Deletes a booking. A booking that is already gone counts as deleted.
   Future<void> deleteBooking(String id) async {
-    await _bookingsCollection.doc(id).delete();
+    final ref = _bookingsCollection.doc(id);
+    try {
+      await ref.delete();
+    } on FirebaseException catch (e) {
+      if (e.code == 'not-found') return;
+      // The owner rule reads the document, so a missing one is denied.
+      if (e.code != 'permission-denied') rethrow;
+      final current = await ref.get(const GetOptions(source: Source.server));
+      if (current.exists) rethrow;
+    }
   }
 
   Future<void> sendNotification({
