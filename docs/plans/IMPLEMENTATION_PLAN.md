@@ -413,7 +413,7 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Behaviour: document booking statuses (`pending`, `confirmed`, `rejected`, `cancelled`, `completed`, `noShow`) and the allowed transitions for owner and admin; the `slotLocks/{roomId}_{yyyyMMddHHmm}` documents (15-minute slots, created and deleted in the same batch or transaction as the booking); the `settings/app` document (business hours, maximum length, booking horizon, slot size, confirmation mode, check-in window, reminder time); the local outbox (schema v6). Own commit, before any code.
 - Acceptance: the coordinator reads it.
 
-### [ ] M6-01 Firestore rules and emulator tests
+### [x] M6-01 Firestore rules and emulator tests
 - Files (owned): `firestore.rules`, `firestore-tests/**`.
 - Behaviour: slot locks (create only with a matching booking, no overwrite, delete only by the booking owner or an admin); status transitions per M6-00 (an owner may cancel and check in, only an admin may confirm or reject in approval mode); `settings/app` writable by admins only; `role` writable by admins only, never by the user themselves; a deactivated user (`active == false`) can't create or update bookings.
 - Tests (emulator): double booking of one slot fails; overlapping multi-slot booking fails; owner can't self-confirm in approval mode; admin can; non-admin can't change `role` or settings; deactivated user can't book.

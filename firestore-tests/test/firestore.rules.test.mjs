@@ -664,4 +664,253 @@ describe('Firestore Security Rules', () => {
       await assertSucceeds(adminDb.collection('notifications').doc('n-1').delete());
     });
   });
+
+  describe('slotLocks and double-booking prevention', () => {
+    function lockId(roomId, utcDate) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${roomId}_${utcDate.getUTCFullYear()}${pad(utcDate.getUTCMonth() + 1)}${pad(utcDate.getUTCDate())}${pad(utcDate.getUTCHours())}${pad(utcDate.getUTCMinutes())}`;
+    }
+
+    function slotsFor(roomId, start, end) {
+      const slots = [];
+      for (let t = start.getTime(); t < end.getTime(); t += 15 * 60 * 1000) {
+        const slotStart = new Date(t);
+        slots.push({ id: lockId(roomId, slotStart), slotStart });
+      }
+      return slots;
+    }
+
+    async function bookWithLocks(db, bookingId, userId, roomId, start, end, status = 'confirmed') {
+      const batch = db.batch();
+      const bookingRef = db.collection('bookings').doc(bookingId);
+      batch.set(
+        bookingRef,
+        validBookingCloudMap(userId, {
+          roomId,
+          startTime: start,
+          endTime: end,
+          status,
+        }),
+      );
+      for (const slot of slotsFor(roomId, start, end)) {
+        batch.set(db.collection('slotLocks').doc(slot.id), {
+          bookingId,
+          roomId,
+          userId,
+          slotStart: slot.slotStart,
+          createdAt: new Date('2026-07-01T08:00:00.000Z'),
+        });
+      }
+      return batch.commit();
+    }
+
+    it('double booking of one slot fails', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      await seedMemberDoc(OTHER_UID);
+      const start = new Date('2026-07-01T09:00:00.000Z');
+      const end = new Date('2026-07-01T09:15:00.000Z');
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      await assertSucceeds(
+        bookWithLocks(memberDb, 'b-slot-1', MEMBER_UID, 'room-alpha', start, end),
+      );
+
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+      await assertFails(
+        bookWithLocks(otherDb, 'b-slot-2', OTHER_UID, 'room-alpha', start, end),
+      );
+
+      // Booking b-slot-2 must not be committed atomically when lock fails.
+      const secondSnap = await otherDb.collection('bookings').doc('b-slot-2').get();
+      assert.equal(secondSnap.exists, false);
+    });
+
+    it('overlapping multi-slot booking fails', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      await seedMemberDoc(OTHER_UID);
+      const start1 = new Date('2026-07-01T09:00:00.000Z');
+      const end1 = new Date('2026-07-01T10:00:00.000Z');
+      const start2 = new Date('2026-07-01T09:30:00.000Z');
+      const end2 = new Date('2026-07-01T10:30:00.000Z');
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      await assertSucceeds(
+        bookWithLocks(memberDb, 'b-multi-1', MEMBER_UID, 'room-alpha', start1, end1),
+      );
+
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+      await assertFails(
+        bookWithLocks(otherDb, 'b-multi-2', OTHER_UID, 'room-alpha', start2, end2),
+      );
+
+      // Non-overlapping later slot lock 10:00 must not have been written.
+      const trailingLock = await otherDb
+        .collection('slotLocks')
+        .doc('room-alpha_202607011000')
+        .get();
+      assert.equal(trailingLock.exists, false);
+    });
+
+    it('slot lock without matching booking fails and delete is owner or admin only', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      await seedMemberDoc(OTHER_UID);
+      const start = new Date('2026-07-01T11:00:00.000Z');
+      const end = new Date('2026-07-01T11:15:00.000Z');
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      // Orphan slot lock without booking fails
+      await assertFails(
+        memberDb.collection('slotLocks').doc('room-alpha_202607011100').set({
+          bookingId: 'missing-booking',
+          roomId: 'room-alpha',
+          userId: MEMBER_UID,
+          slotStart: start,
+          createdAt: start,
+        }),
+      );
+
+      await assertSucceeds(
+        bookWithLocks(memberDb, 'b-own-lock', MEMBER_UID, 'room-alpha', start, end),
+      );
+
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+      await assertFails(
+        otherDb.collection('slotLocks').doc('room-alpha_202607011100').delete(),
+      );
+      await assertSucceeds(
+        memberDb.collection('slotLocks').doc('room-alpha_202607011100').delete(),
+      );
+    });
+  });
+
+  describe('confirmation mode, transitions, settings and deactivation', () => {
+    it("owner can't self-confirm in approval mode; admin can", async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+      await assertSucceeds(
+        adminDb.collection('settings').doc('app').set({
+          confirmationMode: 'approval',
+          slotSizeMinutes: 15,
+        }),
+      );
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      // Cannot create directly as confirmed in approval mode
+      await assertFails(
+        memberDb
+          .collection('bookings')
+          .doc('b-self-conf')
+          .set(validBookingCloudMap(MEMBER_UID, { status: 'confirmed' })),
+      );
+
+      // Can create as pending
+      await assertSucceeds(
+        memberDb
+          .collection('bookings')
+          .doc('b-approval')
+          .set(validBookingCloudMap(MEMBER_UID, { status: 'pending' })),
+      );
+
+      // Owner cannot self-confirm or reject
+      await assertFails(
+        memberDb
+          .collection('bookings')
+          .doc('b-approval')
+          .update({ status: 'confirmed' }),
+      );
+      await assertFails(
+        memberDb
+          .collection('bookings')
+          .doc('b-approval')
+          .update({ status: 'rejected' }),
+      );
+
+      // Admin can confirm
+      await assertSucceeds(
+        adminDb
+          .collection('bookings')
+          .doc('b-approval')
+          .update({ status: 'confirmed' }),
+      );
+
+      // Owner can check in and later cancel
+      await assertSucceeds(
+        memberDb
+          .collection('bookings')
+          .doc('b-approval')
+          .update({ checkedIn: true }),
+      );
+      await assertSucceeds(
+        memberDb
+          .collection('bookings')
+          .doc('b-approval')
+          .update({ status: 'cancelled' }),
+      );
+
+      // Terminal cancelled booking cannot be reopened
+      await assertFails(
+        memberDb
+          .collection('bookings')
+          .doc('b-approval')
+          .update({ status: 'confirmed' }),
+      );
+    });
+
+    it("non-admin can't change role or settings", async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+
+      await assertFails(
+        memberDb.collection('settings').doc('app').set({
+          confirmationMode: 'auto_confirm_only',
+        }),
+      );
+      await assertFails(
+        memberDb.collection('users').doc(MEMBER_UID).update({ role: 'admin' }),
+      );
+
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+      await assertSucceeds(
+        adminDb.collection('settings').doc('app').set({
+          confirmationMode: 'auto_confirm_checkin',
+        }),
+      );
+      await assertSucceeds(memberDb.collection('settings').doc('app').get());
+    });
+
+    it("deactivated user can't book", async () => {
+      await seedMemberDoc(MEMBER_UID, { isActive: false });
+      await seedMemberDoc(OTHER_UID, { active: false });
+
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context
+          .firestore()
+          .collection('bookings')
+          .doc('b-existing-deact')
+          .set(validBookingCloudMap(MEMBER_UID));
+      });
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      await assertFails(
+        memberDb
+          .collection('bookings')
+          .doc('b-deact-create')
+          .set(validBookingCloudMap(MEMBER_UID)),
+      );
+      await assertFails(
+        memberDb
+          .collection('bookings')
+          .doc('b-existing-deact')
+          .update({ title: 'Should fail' }),
+      );
+
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+      await assertFails(
+        otherDb
+          .collection('bookings')
+          .doc('b-deact-other')
+          .set(validBookingCloudMap(OTHER_UID)),
+      );
+    });
+  });
 });
