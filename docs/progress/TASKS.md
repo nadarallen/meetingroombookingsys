@@ -7,7 +7,8 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 - **Decisions (user, 2026-12-16):** D2 = YES (user deploys rules, U-6). D6 = default. D1 = MIT. D3–D5, D7, D8 = defaults.
 - **Last verified state (2026-12-23, `t3/mrbs-m4-m5` = M4-01..03):** format clean; analyze 0 errors/warnings (41 pre-existing infos); flutter tests 112/112; coverage gates, secret scan, AI/Maps define check, `verify_release.sh` tests, and release APK builds (throwaway key + debug fallback) all pass. UNVERIFIED: `actionlint` (not installed), integration test on emulator, real tag release run (awaits U-1, U-2, U-4, U-5, U-6). `functions/` lint and tsc fail on the template (D7); the CI `functions` job is `continue-on-error`.
 - **User actions:** U-1..U-6 per `docs/RELEASING.md` (save live rules, `firebase deploy --only firestore:rules`, audit admins, enable secret scanning/push protection/immutable releases, set `MRBS_*` secrets + `MRBS_CERT_SHA256` var, push tag). U-7 in M5.
-- **Next action:** Coordinator review of M4 exit gate. Then M5-01..03.
+- **Next action:** Final `qa-reviewer` review (M5 exit gate). M5-01 is user-assisted: pending U-7 (screenshots, demo GIF).
+- **Found while writing docs (2026-12-23, not fixed):** `Booking.fromCloudMap` drops Firestore `Timestamp` values (cloud-read bookings get the current time; confirmed with a throwaway test). Fix before tagging v1.0.0. Other defects are listed in README "Limitations".
 - **Blockers:** none (remote `main` is pushed and CI has run; signed tag release awaits user actions U-1..U-6).
 
 ## Board
@@ -22,7 +23,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M2 | CI and secret scan (M2-01..02) | implementation | .github/**, tool/** | done | M2-01..02 done; CI workflow + Dependabot + secret scan |
 | M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | done \| M3-01..03 done (check_no_ai_defines.sh wired in CI; APK UNVERIFIED) |
 | M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | done | M4-01..03 done; awaiting coordinator review |
-| M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | in progress | M5-01 user-assisted: pending U-7; M5-02 done | — |
+| M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | in progress | M5-01 user-assisted: pending U-7; M5-02, M5-03 done; awaiting final QA | — |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
 
 Status values: todo · in progress · review · done · blocked · pending user approval

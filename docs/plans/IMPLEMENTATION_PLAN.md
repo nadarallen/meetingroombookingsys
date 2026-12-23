@@ -386,7 +386,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - Then a heading, `## Original project notes`, followed by the **existing README verbatim**. Check this with `git diff` that shows only additions above the old first line.
 - Acceptance: GitHub-flavoured Markdown renders (verify with `gh markdown-preview` if it's available, or a careful read), and every link and image path exists.
 
-### [ ] M5-03 docs/LEARNING.md
+### [x] M5-03 docs/LEARNING.md
 - Requirements: DOC-5.
 - Files (owned): `docs/LEARNING.md`.
 - Behaviour:
