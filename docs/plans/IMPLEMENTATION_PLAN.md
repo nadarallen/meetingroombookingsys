@@ -408,7 +408,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 Source: Notion "Fix and UI/UX plan, Dec 23" (Allen's decisions of 2026-12-23 14:29 IST) and `docs/research/ui-ux-update.md`. Scope for Dec 24: the three gaps and UI P1. P2, P3 and the extra ideas start Dec 25 and are **not** part of M6.
 Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-in **default**, admin approval, auto-confirm only); slot-lock documents stop double bookings; 15-minute slots; admin rights stay on `users/{uid}.role` and apply live; Deactivate is enforced in the rules; My bookings shows only the user's own; local data is cleared on logout; Broadcast is shown, labelled as simulated. Allen deploys the rules himself (U-6).
 
-### [ ] M6-00 Contracts first
+### [x] M6-00 Contracts first
 - Files (owned): `docs/API_CONTRACTS.md`, `docs/ARCHITECTURE.md` (sync, data model and rules sections only).
 - Behaviour: document booking statuses (`pending`, `confirmed`, `rejected`, `cancelled`, `completed`, `noShow`) and the allowed transitions for owner and admin; the `slotLocks/{roomId}_{yyyyMMddHHmm}` documents (15-minute slots, created and deleted in the same batch or transaction as the booking); the `settings/app` document (business hours, maximum length, booking horizon, slot size, confirmation mode, check-in window, reminder time); the local outbox (schema v6). Own commit, before any code.
 - Acceptance: the coordinator reads it.

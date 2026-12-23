@@ -120,3 +120,28 @@ Nothing that needs a history rewrite was found: no service-account JSON, private
 | `test/**`, `integration_test/**`, `tool/**`, `.github/**`, `firestore-tests/**`, `LICENSE`, `SECURITY.md`, `docs/LEARNING.md`, `docs/RELEASING.md`, `docs/media/**` | implementation (Antigravity), per task |
 | `lib/**`, `android/**`, `pubspec.yaml`, `analysis_options.yaml`, `firestore.rules`, `README.md` (prepend only), `setup_api_keys.md` (prepend only) | implementation, **only** in the tasks that name them |
 | Root `ARCHITECTURE.md`, `FIXES_SUMMARY.md`, `RECENT_UPDATES.md`, `docs/dual_database.md`, `functions/**`, `meetingroombookingsys/**`, `ios/**`, `android/app/google-services.json`, `.firebaserc`, `firebase.json` | **nobody** (read-only in this pass) |
+
+## 7. Sync outbox, slot locks, confirmation flow and rules (M6)
+
+### Sync architecture
+```
+SyncCoordinator (sign-in, app resume, backoff timer, logout clear)
+   └─ DatabaseSyncManager
+        ├─ pushPendingChanges()  ──► one row at a time (deletes first) ──► FirestoreService
+        └─ syncFromCloud()       ◄── merge preserving unsent edits, prune remote deletes
+             └─ LocalDatabase (SQLite schema v6: pending_op, sync_attempts, last_sync_error)
+```
+- **Push before pull:** Every sync cycle flushes the outbox before pulling cloud state so newly freed or edited bookings are not clobbered.
+- **Per-row isolation:** Each pending row updates independently; transient errors increment `sync_attempts` and store a non-PII `last_sync_error`, while conflicts/cancellations mark `sync_status = 'failed'`.
+- **Logout hygiene:** Signing out stops remote listeners/timers and calls `LocalDatabase.clear()` so the next user on the device never sees stale or cross-user cached rows.
+- **Booking IDs:** Generated client-side as UUID v4 (`uuid` package already in `pubspec.yaml`).
+
+### Data model additions
+- `BookingStatus`: `pending`, `confirmed`, `rejected`, `cancelled`, `completed`, `noShow`. Check-in state uses `checkedIn` (`bool`) on `Booking`.
+- `AppSettings` (`settings/app`): holds `confirmationMode` (`auto_confirm_checkin` default, `approval`, `auto_confirm_only`), business hours, max length, booking horizon, 15-minute slot size, check-in window, and reminder lead time.
+- `slotLocks/{roomId}_{yyyyMMddHHmm}`: 15-minute UTC slot documents created/moved/released atomically in the same Firestore batch/transaction as `bookings/{bookingId}`.
+
+### Rules enforcement (`firestore.rules`)
+- **Double-booking prevention:** `slotLocks` allows `create` only with a matching `getAfter` booking (`pending`/`confirmed`), denies all `update`s (no overwrite), and allows `delete` only by the booking owner or an admin.
+- **Confirmation modes & transitions:** `settings/app` is admin-writable; in `approval` mode, non-admins can only create `pending` bookings and cannot self-confirm or reject. Terminal statuses (`rejected`, `cancelled`, `completed`, `noShow`) cannot be reopened.
+- **User roles & deactivation:** `users/{uid}.role` and `isActive` remain admin-writable only; deactivated users (`isActive == false` or `active == false`) are blocked from creating or updating bookings and creating slot locks.
