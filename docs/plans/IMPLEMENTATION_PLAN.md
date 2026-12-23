@@ -403,6 +403,54 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 
 ---
 
+# M6: Three gaps and UI P1 (added 2026-12-23)
+
+Source: Notion "Fix and UI/UX plan, Dec 23" (Allen's decisions of 2026-12-23 14:29 IST) and `docs/research/ui-ux-update.md`. Scope for Dec 24: the three gaps and UI P1. P2, P3 and the extra ideas start Dec 25 and are **not** part of M6.
+Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-in **default**, admin approval, auto-confirm only); slot-lock documents stop double bookings; 15-minute slots; admin rights stay on `users/{uid}.role` and apply live; Deactivate is enforced in the rules; My bookings shows only the user's own; local data is cleared on logout; Broadcast is shown, labelled as simulated. Allen deploys the rules himself (U-6).
+
+### [ ] M6-00 Contracts first
+- Files (owned): `docs/API_CONTRACTS.md`, `docs/ARCHITECTURE.md` (sync, data model and rules sections only).
+- Behaviour: document booking statuses (`pending`, `confirmed`, `rejected`, `cancelled`, `completed`, `noShow`) and the allowed transitions for owner and admin; the `slotLocks/{roomId}_{yyyyMMddHHmm}` documents (15-minute slots, created and deleted in the same batch or transaction as the booking); the `settings/app` document (business hours, maximum length, booking horizon, slot size, confirmation mode, check-in window, reminder time); the local outbox (schema v6). Own commit, before any code.
+- Acceptance: the coordinator reads it.
+
+### [ ] M6-01 Firestore rules and emulator tests
+- Files (owned): `firestore.rules`, `firestore-tests/**`.
+- Behaviour: slot locks (create only with a matching booking, no overwrite, delete only by the booking owner or an admin); status transitions per M6-00 (an owner may cancel and check in, only an admin may confirm or reject in approval mode); `settings/app` writable by admins only; `role` writable by admins only, never by the user themselves; a deactivated user (`active == false`) can't create or update bookings.
+- Tests (emulator): double booking of one slot fails; overlapping multi-slot booking fails; owner can't self-confirm in approval mode; admin can; non-admin can't change `role` or settings; deactivated user can't book.
+- Acceptance: `A-RULES` + `A-TEST`.
+
+### [ ] M6-02 Sync outbox
+- Files (owned): `lib/core/database/local_database.dart`, `database_sync_manager.dart`, `firestore_service.dart`, models, new `lib/core/database/sync_coordinator.dart`, related tests.
+- Behaviour: schema v6 adds the pending operation (create, update, status, delete), attempt count and last error, with a tested v5→v6 migration; push runs before pull, one row at a time, and one failing row doesn't block the rest; `pending_delete` rows are sent as deletes and then purged; deleted rows are hidden from lists and conflict checks; pull merges without overwriting unsent edits and removes rows deleted in the cloud; re-sync on sign-in, on app resume and on a backoff timer; logout clears local data; booking ids are UUIDs (generated without a new package if possible; otherwise stop and ask); an offline save reports "Saved offline, will sync".
+- Tests: everything in the behaviour list, each with its own test.
+- Acceptance: `A-TEST` + `A-COV`.
+
+### [ ] M6-03 Slot locks and the confirmation flow
+- Files (owned): `firestore_service.dart`, `booking_view_model.dart`, `lib/features/bookings/**`, new `lib/core/database/models/app_settings.dart`, related tests.
+- Behaviour: creating, moving and cancelling a booking takes and releases its 15-minute slot locks in one batch or transaction; confirmation mode is read from `settings/app` (default auto-confirm plus check-in): auto-confirm sets `confirmed` when the server accepts; approval mode leaves `pending` until an admin approves or rejects; check-in inside the window marks `checkedIn`, and a missed check-in becomes `noShow` and frees the room; past confirmed bookings become `completed`. Recommendations, analytics and the no-show predictor then get data.
+- Tests: each mode's transitions; lock release on cancel and move; recommendations appear after a confirmed past booking.
+- Acceptance: `A-TEST` + `A-COV` + `A-RULES`.
+
+### [ ] M6-04 Admin routes, roles and settings
+- Files (owned): `lib/core/routing/app_router.dart`, `lib/features/admin/**`, `lib/features/home/**` (admin entry only), related tests.
+- Behaviour: `/admin/users`, `/admin/analytics` and `/admin/settings` open the matching dashboard tab, and every `/admin/*` route is guarded. The role toggle writes `role` with a confirm dialog; no self-demotion and no removing the last admin; role changes apply live (listen to the user document). Users tab: names from `fullName`, search, refresh, role and active toggles, booking and no-show counts; Deactivate is enforced (M6-01). Settings tab edits `settings/app`, with debug tools moved here. Bookings tab: all bookings with filters, admin cancel and approve/reject (approval mode), and failed-sync rows. Analytics: utilisation (booked minutes over open hours), peak hours, no-show rate, CSV export. Broadcast is reachable and labelled "Simulated: no notification is sent". Remove "Pending Approvals: 0" unless approval mode is on. Remove "Make Admin" (`isAdmin`).
+- Tests: deep link per tab; non-admin redirect; role toggle writes `role`; last-admin guard; settings round trip; Broadcast label.
+- Acceptance: `A-TEST` + `A-COV`.
+
+### [ ] M6-05 UI P1
+- Files (owned): `lib/core/theme/**`, `lib/shared/widgets/**`, `lib/core/utils/formatters.dart`, `lib/features/home/**`, `lib/features/bookings/presentation/**`, `lib/features/rooms/presentation/**`, `lib/features/maps/**`, `lib/features/auth/presentation/pages/login_page.dart`, related tests.
+- Behaviour (from `docs/research/ui-ux-update.md` T1 to T5, adjusted to the Notion P1 list): bottom navigation (Home, Rooms, My bookings, Admin for admins) instead of the swipe carousel; shared empty, error and status widgets with an app bar and back button on every loading and error state; My bookings shows only the user's own, with Upcoming and History tabs, start and end time and room name; one booking form for new and edit, with date, start time and duration presets (30, 60, 90 minutes), 15-minute steps, no past times, inline availability, a submit spinner and no overflow with long names at 360 dp and 200% text; room details "Book room" and "Directions" work; the map shows free rooms in green and ignores cancelled bookings. Keep the existing test finders listed in the research doc.
+- Tests: the tests named for T1 to T5 in the research doc, plus bottom navigation and map colour tests.
+- Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
+
+### [ ] M6-06 Docs
+- Files (owned): `README.md` (the new top section only), `docs/LEARNING.md`, `CHANGELOG.md`, `docs/RELEASING.md` (rules deploy note), `docs/progress/TASKS.md`.
+- Behaviour: Limitations updated to match (the three gaps are gone; what still remains is stated); rules deploy (U-6) is required before the new client is used.
+- Acceptance: `A-ALL` + `A-RULES`.
+- **Exit gate M6:** `qa-reviewer` review in `docs/progress/reviews/m6.md`, plus a `ui-ux-designer` screenshot check of M6-05. **STOP.**
+
+---
+
 ## Task dependency order and owner roles
 - **Serial:** M0-01 → M0-02 → M0-03 → M0-04 → M1-01 → … → M5-03. All of it is the `implementation` role (Antigravity, one worktree).
 - **Path ownership:**
