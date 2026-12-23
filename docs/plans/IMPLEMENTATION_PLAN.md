@@ -330,7 +330,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 - Tests: a local build with a **throwaway** keystore generated in `$TMPDIR` (never committed), checked with `apksigner verify --print-certs` (from `~/Android/Sdk/build-tools/<ver>/`). Then confirm that a build without the env vars still succeeds (debug-signed).
 - Acceptance: `A-APK`, both ways, with the results in the commit message.
 
-### [ ] M4-02 Release workflow and RELEASING.md
+### [x] M4-02 Release workflow and RELEASING.md
 - Requirements: CI-4, CI-5.
 - Files (owned): `.github/workflows/release.yml`, `docs/RELEASING.md`, `tool/verify_release.sh`.
 - Behaviour:
