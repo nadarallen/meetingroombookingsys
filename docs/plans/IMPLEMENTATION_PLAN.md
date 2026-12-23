@@ -11,7 +11,7 @@ Work **milestone by milestone, task by task, in the order below**. Do not start 
 
 ## Conventions used by every task
 
-**Toolchain**: Flutter 3.47.4 / Dart 3.13.3 (`~/Apps/flutter/bin`). CI uses Java 17.
+**Toolchain**: Flutter 3.47.9 / Dart 3.13.7 (`~/Apps/flutter-3.47.9/bin`; raised from 3.47.4 before M4, GHSA-frr6-h895-5pxp). CI uses Java 17.
 
 **Acceptance commands**
 

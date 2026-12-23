@@ -62,7 +62,7 @@ Runs on `ubuntu-latest`, with `permissions: contents: read`.
 **Job `app`:**
 1. checkout
 2. setup-java (Temurin 17)
-3. flutter-action (3.47.4)
+3. flutter-action (3.47.9)
 4. `flutter pub get`
 5. `tool/secret_scan.sh`
 6. the format check

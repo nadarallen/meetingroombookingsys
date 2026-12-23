@@ -63,7 +63,7 @@ This project follows the global delegation-first workflow in `~/.claude/CLAUDE.m
 - Banned: state-management migrations (Riverpod, Bloc), any analytics or crash SDK, and `gitleaks-action` (it needs a licence for organisations; use `tool/secret_scan.sh`).
 
 ## 5. Environment
-- Flutter 3.47.4 / Dart 3.13.3 at `~/Apps/flutter/bin`. Android SDK at `~/Android/Sdk`. There's no AVD yet; creating one with `avdmanager` is allowed.
+- Flutter 3.47.9 / Dart 3.13.7 at `~/Apps/flutter-3.47.9/bin`. Android SDK at `~/Android/Sdk`. There's no AVD yet; creating one with `avdmanager` is allowed.
 - The local Java is Android Studio's JBR 25. It doesn't support the project's Gradle 8.12, so the release build fails until M0-01 (D6).
 - The host has about 7 GB of RAM. If Gradle's daemon is killed, use `org.gradle.jvmargs=-Xmx2G` and `--no-daemon`. If it still fails, mark the build UNVERIFIED and leave CI as the authority.
 - `firebase-tools` is not installed globally. Use `npx` inside `firestore-tests/`.

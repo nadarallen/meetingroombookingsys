@@ -21,7 +21,7 @@ Priority: **M** = must, **S** = should, **C** = could.
 | ID | Requirement | Priority | Source |
 |---|---|---|---|
 | CI-1 | GitHub Actions on push and PR: format check, analyze, tests with coverage gates, `flutter build apk --release`, and Cloud Functions `npm ci && npm run lint && npm run build`. | M | brief |
-| CI-2 | Actions pinned by commit SHA. `permissions: contents: read` by default. Java 17, Flutter 3.47.4 pinned. | M | architect |
+| CI-2 | Actions pinned by commit SHA. `permissions: contents: read` by default. Java 17, Flutter 3.47.9 pinned. | M | architect |
 | CI-3 | A secret-scan step (`tool/secret_scan.sh`) fails on private keys, service-account JSON, `sk-` keys, keystores, and any `AIza…` key outside `android/app/google-services.json`. | M | brief (secrets check) |
 | CI-4 | The release workflow runs on tag `v*`. It fails fast if the signing secrets are missing, builds a signed APK, and publishes the APK, a `.sha256` file and the `apksigner` certificate fingerprint to a GitHub Release. | M | brief |
 | CI-5 | The keystore and its passwords exist only in GitHub Actions secrets and the user's offline backup. They are never in the repo, and are covered by the existing `android/.gitignore` rules (`key.properties`, `*.jks`, `*.keystore`). | M | brief |

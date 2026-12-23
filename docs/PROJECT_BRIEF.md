@@ -25,7 +25,7 @@ _Owner: coordinator. Written by the architect on 2026-12-16 from the user-approv
   - `google_maps_flutter`
   - Cloud Functions in TypeScript (**template only**: no functions are exported)
 
-  The toolchain is pinned to Flutter 3.47.4 / Dart 3.13.3.
+  The toolchain is pinned to Flutter 3.47.9 / Dart 3.13.7 (raised from 3.47.4 for GHSA-frr6-h895-5pxp).
 - **Out of scope:**
   - new features and refactors beyond the minimal test seams
   - the iOS build, the Play Store and any web deploy
