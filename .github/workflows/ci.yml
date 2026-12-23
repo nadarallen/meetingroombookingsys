@@ -39,6 +39,9 @@ jobs:
       - name: Secret scan
         run: bash tool/secret_scan.sh
 
+      - name: Verify release script tests
+        run: bash tool/test_verify_release.sh
+
       - name: Format check
         run: dart format --output=none --set-exit-if-changed .
 

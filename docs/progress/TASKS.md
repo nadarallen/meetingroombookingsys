@@ -8,7 +8,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 - **Last verified state (2026-12-23, `t3/mrbs-m4-m5` = M4-01..03):** format clean; analyze 0 errors/warnings (41 pre-existing infos); flutter tests 112/112; coverage gates, secret scan, AI/Maps define check, `verify_release.sh` tests, and release APK builds (throwaway key + debug fallback) all pass. UNVERIFIED: `actionlint` (not installed), integration test on emulator, real tag release run (awaits U-1, U-2, U-4, U-5, U-6). `functions/` lint and tsc fail on the template (D7); the CI `functions` job is `continue-on-error`.
 - **User actions:** U-1..U-6 per `docs/RELEASING.md` (save live rules, `firebase deploy --only firestore:rules`, audit admins, enable secret scanning/push protection/immutable releases, set `MRBS_*` secrets + `MRBS_CERT_SHA256` var, push tag). U-7 in M5.
 - **Next action:** Coordinator review of M4 exit gate. Then M5-01..03.
-- **Blockers:** push of `main` awaits the user (unpushed commit `70119c5` has a local home path in history). First real CI run happens only after a push.
+- **Blockers:** none (remote `main` is pushed and CI has run; signed tag release awaits user actions U-1..U-6).
 
 ## Board
 

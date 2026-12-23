@@ -6,6 +6,7 @@ usage() {
 Usage:
   verify_release.sh version <tag> [pubspec_path]
   verify_release.sh cert <apk_path> [expected_sha256]
+  verify_release.sh release-flags <tag>
 EOF
 }
 
@@ -113,20 +114,38 @@ check_cert() {
     exit 1
   fi
 
-  local actual_raw actual
-  actual_raw="$(printf '%s\n' "$cert_out" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+).*$/\1/p' | head -n1)"
-  actual="$(normalize_sha256 "$actual_raw")"
-  if [[ -z "$actual" ]]; then
-    printf 'Could not parse Signer #1 SHA-256 digest from apksigner output.\n' >&2
+  local -a digests=()
+  local line
+  while IFS= read -r line; do
+    digests+=("$(normalize_sha256 "$line")")
+  done < <(printf '%s\n' "$cert_out" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+).*$/\1/p')
+
+  if [[ "${#digests[@]}" -eq 0 ]]; then
+    printf 'Could not parse signer SHA-256 digest from apksigner output.\n' >&2
+    exit 1
+  fi
+  if [[ "${#digests[@]}" -ne 1 ]]; then
+    printf 'Expected exactly 1 APK signer, found %d.\n' "${#digests[@]}" >&2
     exit 1
   fi
 
+  local actual="${digests[0]}"
   if [[ "$actual" != "$expected" ]]; then
     printf 'Signer SHA-256 mismatch: actual=%s expected=%s\n' "$actual" "$expected" >&2
     exit 1
   fi
 
   printf 'Signer SHA-256 verified: %s\n' "$actual"
+}
+
+release_flags() {
+  if [[ $# -ne 1 || -z "$1" ]]; then
+    usage
+    exit 2
+  fi
+  if [[ "$1" == *-* ]]; then
+    printf '%s\n' '--prerelease'
+  fi
 }
 
 if [[ $# -lt 1 ]]; then
@@ -139,6 +158,7 @@ shift
 case "$cmd" in
   version) check_version "$@" ;;
   cert) check_cert "$@" ;;
+  release-flags) release_flags "$@" ;;
   *)
     usage
     exit 2

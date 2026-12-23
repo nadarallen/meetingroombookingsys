@@ -78,6 +78,12 @@ Signer #1 certificate DN: CN=MRBS Test
 Signer #1 certificate SHA-256 digest: $CERT_A
 Signer #1 certificate SHA-1 digest: 0000000000000000000000000000000000000000
 OUT
+if [[ "\${MOCK_APKSIGNER_SECOND:-0}" == "1" ]]; then
+  cat <<OUT
+Signer #2 certificate DN: CN=MRBS Second
+Signer #2 certificate SHA-256 digest: $CERT_B
+OUT
+fi
 EOF
 chmod +x "$MOCK_APKSIGNER"
 
@@ -108,5 +114,21 @@ assert_fail "cert: malformed SHA-256" \
 assert_fail "cert: apksigner failure" \
   env APKSIGNER="$MOCK_APKSIGNER" MOCK_APKSIGNER_FAIL=1 MRBS_CERT_SHA256="$CERT_A" \
   bash "$VERIFY" cert "$DUMMY_APK"
+
+assert_fail "cert: second signer" \
+  env APKSIGNER="$MOCK_APKSIGNER" MOCK_APKSIGNER_SECOND=1 MRBS_CERT_SHA256="$CERT_A" \
+  bash "$VERIFY" cert "$DUMMY_APK"
+
+# --- Release flags checks ---
+if [[ "$(bash "$VERIFY" release-flags "v1.0.0-rc1")" != "--prerelease" ]]; then
+  fail "release-flags: expected --prerelease for v1.0.0-rc1"
+fi
+
+if [[ -n "$(bash "$VERIFY" release-flags "v1.0.0")" ]]; then
+  fail "release-flags: expected empty output for v1.0.0"
+fi
+
+assert_fail "release-flags: empty tag" \
+  bash "$VERIFY" release-flags ""
 
 printf 'All verify_release.sh tests passed.\n'

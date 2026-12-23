@@ -57,17 +57,24 @@ Run these steps in order for the first public release:
    ```bash
    firebase deploy --only firestore:rules
    ```
-3. **Audit admins** in the Firestore `users` collection for any unexpected `role == 'admin'` documents created before the deploy, and promote only the intended admin account(s).
+3. **Audit admins** in the Firestore `users` collection for any unexpected `role == 'admin'` documents created before the deploy, **demote any unexpected accounts**, and promote only the intended admin account(s).
 4. **Harden the GitHub repository** under **Settings**:
+   - Create the **`release` environment** (**Environments -> New environment -> `release`**) and enable **Required reviewers** so tag builds require manual approval before accessing signing secrets.
    - Enable **Secret scanning** and **Push protection** (Code security).
    - Enable **Immutable releases** (Releases).
-5. **Tag and push**:
-   - Ensure `pubspec.yaml` `version:` (ignoring `+build`, e.g., `1.0.0+2`) matches the tag without `v` (`v1.0.0`).
+5. **Merge, wait for green CI, then tag and push**:
+   - Merge the release branch into `main` and wait for the `CI` workflow on `main` to pass completely.
+   - Ensure `pubspec.yaml` `version:` (ignoring `+build`, e.g., `1.0.0+2`) matches the tag without `v` (`v1.0.0`). Tags containing `-` (e.g., `v1.0.0-rc1`) are published as GitHub pre-releases and are not marked latest.
    - Push `main`, then create and push the tag:
      ```bash
      git tag v1.0.0
      git push origin v1.0.0
      ```
+
+### Recovering from a failed tag run
+
+- If the workflow fails **before** publishing a release (or leaves only a draft release), delete the draft release (if any) and delete the tag manually on GitHub or via `git push origin :refs/tags/<tag>` (maintainer action only), fix the issue on `main`, and re-tag after CI is green.
+- If a release was already published with **Immutable releases** enabled, it cannot be overwritten or re-tagged; bump the version in `pubspec.yaml` and cut the next tag (e.g., `v1.0.1`).
 
 ## 5. User upgrade note
 
