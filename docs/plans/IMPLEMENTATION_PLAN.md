@@ -323,7 +323,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
 
 # M4: Signed release
 
-### [ ] M4-01 Gradle signing config
+### [x] M4-01 Gradle signing config
 - Requirements: CI-4, CI-5.
 - Files (owned): `android/app/build.gradle.kts` (only the `signingConfigs` and `buildTypes.release.signingConfig` lines).
 - Behaviour: implement the contract in `docs/ARCHITECTURE.md` §2 (the `MRBS_*` env vars, with the debug fallback when they're absent). Never read a `key.properties` file that's committed.

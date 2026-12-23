@@ -28,11 +28,28 @@ android {
         versionName = flutter.versionName
     }
 
+    val keystorePath = System.getenv("MRBS_KEYSTORE_PATH")
+    val hasReleaseSigning = !keystorePath.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("MRBS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MRBS_KEY_ALIAS")
+                keyPassword = System.getenv("MRBS_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Fall back to debug signing locally when MRBS_KEYSTORE_PATH is unset.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
