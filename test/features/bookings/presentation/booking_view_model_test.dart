@@ -4,8 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/viewmodels/booking_view_model.dart';
+import 'package:meeting_room_booking/features/ml/services/analytics_service.dart';
+import 'package:meeting_room_booking/features/ml/services/noshow_predictor.dart';
+import 'package:meeting_room_booking/features/ml/services/recommendation_service.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/test_helpers.dart';
@@ -347,6 +351,161 @@ void main() {
       expect(deniedVm.infoMessage, isNull);
       expect(deniedVm.error, contains('permission'));
       expect(await localDb.getBookings(), isEmpty);
+    });
+
+    test(
+        'checkIn inside window succeeds; before window fails; after window marks noShow',
+        () async {
+      final start = DateTime.utc(2026, 7, 1, 9, 0);
+      final end = DateTime.utc(2026, 7, 1, 10, 0);
+      await viewModel.createBooking(
+        roomId: 'room-1',
+        start: start,
+        end: end,
+        title: 'Standup',
+      );
+      final id = viewModel.bookings.single.id;
+
+      // Before window (08:30 < 08:45): fails
+      expect(
+        await viewModel.checkIn(id, now: DateTime.utc(2026, 7, 1, 8, 30)),
+        isFalse,
+      );
+      expect(viewModel.error, contains('opens 15 minutes before'));
+
+      // Inside window (09:05): marks checkedIn
+      expect(
+        await viewModel.checkIn(id, now: DateTime.utc(2026, 7, 1, 9, 5)),
+        isTrue,
+      );
+      expect(viewModel.bookings.single.checkedIn, isTrue);
+
+      // Second booking missed check-in (09:20 > 09:15): becomes noShow
+      await viewModel.createBooking(
+        roomId: 'room-2',
+        start: start,
+        end: end,
+        title: 'Missed',
+      );
+      await viewModel.load();
+      final missedId =
+          viewModel.bookings.firstWhere((b) => b.roomId == 'room-2').id;
+      expect(
+        await viewModel.checkIn(missedId, now: DateTime.utc(2026, 7, 1, 9, 20)),
+        isFalse,
+      );
+      expect(
+        (await localDb.getBookingById(missedId))?.status,
+        BookingStatus.noShow,
+      );
+    });
+
+    test(
+        'approveBooking and rejectBooking transition pending bookings in approval mode',
+        () async {
+      await firestore.collection('settings').doc('app').set(
+            const AppSettings(confirmationMode: ConfirmationMode.approval)
+                .toCloudMap(),
+          );
+      final start = DateTime.utc(2026, 7, 1, 11, 0);
+      await viewModel.createBooking(
+        roomId: 'room-1',
+        start: start,
+        end: start.add(const Duration(minutes: 30)),
+        title: 'Needs Approval',
+      );
+      final id = viewModel.bookings.single.id;
+      expect(viewModel.bookings.single.status, BookingStatus.pending);
+
+      expect(await viewModel.approveBooking(id), isTrue);
+      expect(
+          (await localDb.getBookingById(id))?.status, BookingStatus.confirmed);
+
+      await viewModel.createBooking(
+        roomId: 'room-2',
+        start: start,
+        end: start.add(const Duration(minutes: 30)),
+        title: 'Will Reject',
+      );
+      await viewModel.load();
+      final rejectId =
+          viewModel.bookings.firstWhere((b) => b.roomId == 'room-2').id;
+      expect(await viewModel.rejectBooking(rejectId), isTrue);
+      expect(
+        (await localDb.getBookingById(rejectId))?.status,
+        BookingStatus.rejected,
+      );
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-2_202607011100')
+                .get())
+            .exists,
+        isFalse,
+      );
+    });
+
+    test(
+        'recommendations appear after a confirmed past booking and completed/noShow feed analytics and predictor',
+        () async {
+      final pastStart = DateTime.now().subtract(const Duration(days: 2));
+      final pastEnd = pastStart.add(const Duration(hours: 1));
+      await viewModel.createBooking(
+        roomId: 'room-1',
+        start: pastStart,
+        end: pastEnd,
+        title: 'Past Confirmed Meeting',
+      );
+
+      final recsConfirmed = await RecommendationService(localDatabase: localDb)
+          .getRecommendedRooms('user-1');
+      expect(recsConfirmed, isNotEmpty);
+      expect(recsConfirmed.first.room.id, 'room-1');
+
+      // Reconcile after check-in -> completed still feeds recommendations and analytics.
+      final id = viewModel.bookings.single.id;
+      await viewModel.checkIn(id, now: pastStart);
+      await viewModel.reconcileBookings(
+        now: pastEnd.add(const Duration(minutes: 5)),
+      );
+      expect(
+          (await localDb.getBookingById(id))?.status, BookingStatus.completed);
+
+      final recsCompleted = await RecommendationService(localDatabase: localDb)
+          .getRecommendedRooms('user-1');
+      expect(recsCompleted, isNotEmpty);
+      expect(recsCompleted.first.room.id, 'room-1');
+
+      final util =
+          await AnalyticsService(localDatabase: localDb).getRoomUtilization(
+        startDate: pastStart.subtract(const Duration(hours: 1)),
+        endDate: pastEnd.add(const Duration(hours: 1)),
+      );
+      expect(util['Boardroom Alpha'], greaterThan(0));
+
+      // Create a second past booking in room-2 and let it miss check-in -> noShow raises predictor risk.
+      final past2Start = DateTime.now().subtract(const Duration(days: 1));
+      await viewModel.createBooking(
+        roomId: 'room-2',
+        start: past2Start,
+        end: past2Start.add(const Duration(hours: 1)),
+        title: 'Past Missed Meeting',
+      );
+      await viewModel.reconcileBookings(
+        now: past2Start.add(const Duration(minutes: 30)),
+      );
+
+      final future = DateTime.now().add(const Duration(days: 10));
+      final risk = await NoShowPredictor(localDatabase: localDb).predictRisk(
+        aBooking(
+          id: 'b-future',
+          roomId: 'room-1',
+          userId: 'user-1',
+          startTime: future,
+          endTime: future.add(const Duration(hours: 1)),
+        ),
+      );
+      expect(risk.factors, contains(contains('High historical no-show rate')));
     });
   });
 }

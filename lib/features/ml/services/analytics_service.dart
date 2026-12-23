@@ -26,7 +26,8 @@ class AnalyticsService {
               b.roomId == room.id &&
               b.startTime.isAfter(startDate) &&
               b.endTime.isBefore(endDate) &&
-              b.status == BookingStatus.confirmed)
+              (b.status == BookingStatus.confirmed ||
+                  b.status == BookingStatus.completed))
           .toList();
 
       // Calculate total booked minutes
@@ -71,7 +72,8 @@ class AnalyticsService {
           .where((b) =>
               b.startTime.isAfter(dayStart) &&
               b.endTime.isBefore(dayEnd) &&
-              b.status == BookingStatus.confirmed)
+              (b.status == BookingStatus.confirmed ||
+                  b.status == BookingStatus.completed))
           .toList();
 
       // Calculate hourly availability
@@ -120,7 +122,8 @@ class AnalyticsService {
     for (final booking in bookings) {
       if (booking.startTime.isAfter(threeMonthsAgo) &&
           booking.startTime.isBefore(now) &&
-          booking.status == BookingStatus.confirmed) {
+          (booking.status == BookingStatus.confirmed ||
+              booking.status == BookingStatus.completed)) {
         final hour = booking.startTime.hour;
         hourlyCounts[hour] = (hourlyCounts[hour] ?? 0) + 1;
       }
@@ -148,7 +151,8 @@ class AnalyticsService {
     for (final booking in bookings) {
       if (booking.startTime.isAfter(last30Days) &&
           booking.startTime.isBefore(now) &&
-          booking.status == BookingStatus.confirmed) {
+          (booking.status == BookingStatus.confirmed ||
+              booking.status == BookingStatus.completed)) {
         final hour = booking.startTime.hour;
         hourlyCounts[hour] = (hourlyCounts[hour] ?? 0) + 1;
       }

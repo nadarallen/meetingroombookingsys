@@ -128,15 +128,12 @@ class NoShowPredictor {
     for (final booking in userBookings) {
       totalBookings++;
 
-      // Check if this was a no-show
-      // A booking is considered no-show if:
-      // 1. Status is confirmed but no actual usage occurred
-      // 2. Status is cancelled close to start time
-      if (booking.status == BookingStatus.confirmed) {
-        // If booking ended and no check-in, it's a no-show
-        // For now, use a heuristic based on metadata
-        if (booking.metadata['checkedIn'] == null ||
-            booking.metadata['checkedIn'] == false) {
+      if (booking.status == BookingStatus.noShow) {
+        noShows++;
+      } else if (booking.status == BookingStatus.confirmed) {
+        final wasCheckedIn =
+            booking.checkedIn == true || booking.metadata['checkedIn'] == true;
+        if (!wasCheckedIn) {
           noShows++;
         }
       }

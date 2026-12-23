@@ -112,6 +112,10 @@ class SyncCoordinator with WidgetsBindingObserver {
         await _syncManager.pushPendingChanges();
         await _syncManager.syncFromCloud();
       }
+      final uid = _authViewModel?.user?.uid;
+      if (uid != null) {
+        await _syncManager.reconcileBookingLifecycles(userId: uid);
+      }
     } catch (_) {
       pullFailed = true;
     }

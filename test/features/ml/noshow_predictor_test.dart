@@ -114,5 +114,50 @@ void main() {
       expect(risk.factors, contains('Friday booking'));
       expect(risk.factors, contains('Late day time slot'));
     });
+
+    test('counts noShow status as no-show and completed status as attended',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'r-1'));
+      await localDb.upsertUser(anAppUser(id: 'u-mix'));
+      final past = DateTime.now().subtract(const Duration(days: 4));
+      await localDb.upsertBookings([
+        aBooking(
+          id: 'b-done',
+          roomId: 'r-1',
+          userId: 'u-mix',
+          startTime: past,
+          endTime: past.add(const Duration(hours: 1)),
+          status: BookingStatus.completed,
+          checkedIn: true,
+        ),
+        aBooking(
+          id: 'b-missed',
+          roomId: 'r-1',
+          userId: 'u-mix',
+          startTime: past.add(const Duration(hours: 2)),
+          endTime: past.add(const Duration(hours: 3)),
+          status: BookingStatus.noShow,
+          checkedIn: false,
+        ),
+      ]);
+
+      final wedMorning = _nextWeekdayAt(
+        weekday: DateTime.wednesday,
+        hour: 10,
+        minDaysAhead: 10,
+      );
+      final risk = await predictor.predictRisk(
+        aBooking(
+          id: 'b-next',
+          roomId: 'r-1',
+          userId: 'u-mix',
+          startTime: wedMorning,
+          endTime: wedMorning.add(const Duration(hours: 1)),
+        ),
+      );
+      // 50% no-show rate -> 20 pts + 20 (>7d) = 40
+      expect(risk.riskScore, 40);
+      expect(risk.factors, contains(contains('50.0%')));
+    });
   });
 }

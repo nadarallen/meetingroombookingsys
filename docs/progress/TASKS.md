@@ -3,11 +3,11 @@
 _Owner: coordinator. Read this first in every session. Detail goes in linked files, so keep this one short._
 
 ## Handoff
-- **Goal right now:** M6 (three gaps and UI P1) on `t3/mrbs-m4-m5`; M6-02 done, continuing M6-03.
+- **Goal right now:** M6 (three gaps and UI P1) on `t3/mrbs-m4-m5`; M6-00..M6-03 complete, ready for M6-04.
 - **Decisions (user, 2026-12-16):** D2 = YES (user deploys rules, U-6). D6 = default. D1 = MIT. D3–D5, D7, D8 = defaults.
-- **Last verified state (2026-12-23, `t3/mrbs-m4-m5` = M6-02):** M6-02 outbox (schema v6, v5->v6 migration, push-before-pull, per-row fault isolation, `SyncCoordinator`, UUID v4 IDs, `"Saved offline, will sync"`, logout local clear): `flutter analyze --no-fatal-infos` 0 errors/warnings (41 infos), `flutter test --concurrency=2 --coverage` 144/144 passed, coverage 83.7% (min 70) / 52.7% (min 30); M6-01 rules tests 26/26 passed (`74602f4`). UNVERIFIED: `actionlint` (not installed), integration test on emulator, real tag release run (awaits U-1, U-2, U-4, U-5, U-6). `functions/` lint and tsc fail on the template (D7); the CI `functions` job is `continue-on-error`.
+- **Last verified state (2026-12-23, `t3/mrbs-m4-m5` = M6-03):** M6-00..M6-03 complete: contracts (`e08dcfd`), rules (`74602f4`), sync outbox (`d03ae53`), and slot locks + confirmation flow (M6-03). `dart format --output=none --set-exit-if-changed lib test` clean; `flutter analyze --no-fatal-infos` 0 errors/warnings (41 pre-existing infos); `flutter test --concurrency=2 --coverage` 157/157 passed; coverage 84.1% (min 70) / 54.9% (min 30); `cd firestore-tests && npm test` 26/26 passed. UNVERIFIED: `A-APK` not re-run in M6-00..M6-03 (not in task acceptance), `actionlint` (not installed), integration test on emulator, real tag release run (awaits U-1, U-2, U-4, U-5, U-6). `functions/` lint and tsc fail on the template (D7); the CI `functions` job is `continue-on-error`.
 - **User actions:** U-1..U-6 per `docs/RELEASING.md` (save live rules, `firebase deploy --only firestore:rules`, audit admins, enable secret scanning/push protection/immutable releases, set `MRBS_*` secrets + `MRBS_CERT_SHA256` var, push tag). U-7 in M5.
-- **Next action:** Final `qa-reviewer` review (M5 exit gate). M5-01 is user-assisted: pending U-7 (screenshots, demo GIF).
+- **Next action:** M6-04 (admin routes, roles and settings). M5-01 remains user-assisted: pending U-7.
 - **Fixed (2026-12-23):** `Booking.fromCloudMap` and `AppUser.fromCloudMap` now convert Firestore `Timestamp` values; a FirestoreService read-back test checks start and end times. Other defects are listed in README "Limitations".
 - **Three gaps fixed (2026-12-23):** queued deletes are sent as deletes; accepted bookings are `confirmed`; `/admin/users` and `/admin/analytics` are routed and the Settings tile is gone. flutter tests 129/129, analyze 41 infos (baseline). M6-02..M6-04 build on this code (M6-04 wants tab deep links and `/admin/settings`).
 - **Blockers:** none (remote `main` is pushed and CI has run; signed tag release awaits user actions U-1..U-6).
@@ -25,7 +25,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | done \| M3-01..03 done (check_no_ai_defines.sh wired in CI; APK UNVERIFIED) |
 | M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | done | M4-01..03 done; awaiting coordinator review |
 | M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | in progress | M5-01 user-assisted: pending U-7; M5-02, M5-03 done; awaiting final QA | — |
-| M6 | Three gaps and UI P1 (M6-00..06) | implementation | see the plan | in progress | M6-00..02 done; doing M6-03 |
+| M6 | Three gaps and UI P1 (M6-00..06) | implementation | see the plan | in progress | M6-00..03 done; next M6-04 |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
 
 Status values: todo · in progress · review · done · blocked · pending user approval

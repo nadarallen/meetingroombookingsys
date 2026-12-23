@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/firestore_service.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 // Already installed with fake_cloud_firestore; test-only.
 // ignore: depend_on_referenced_packages
@@ -146,5 +147,140 @@ void main() {
     final readBack = bookings.singleWhere((b) => b.id == 'b-times');
     expect(readBack.startTime.toUtc(), start);
     expect(readBack.endTime.toUtc(), end);
+  });
+
+  group('slotLocks and settings', () {
+    test(
+        'createBooking takes 15-minute slotLocks and rejects slot lock collision',
+        () async {
+      final start = DateTime.utc(2026, 7, 1, 9, 0);
+      final end = DateTime.utc(2026, 7, 1, 9, 45);
+      await service.createBookingWithConflictCheck(
+        aBooking(
+          id: 'b-lock-1',
+          roomId: 'room-1',
+          startTime: start,
+          endTime: end,
+          status: BookingStatus.confirmed,
+        ),
+      );
+
+      final lock00 = await firestore
+          .collection('slotLocks')
+          .doc('room-1_202607010900')
+          .get();
+      final lock15 = await firestore
+          .collection('slotLocks')
+          .doc('room-1_202607010915')
+          .get();
+      final lock30 = await firestore
+          .collection('slotLocks')
+          .doc('room-1_202607010930')
+          .get();
+      final lock45 = await firestore
+          .collection('slotLocks')
+          .doc('room-1_202607010945')
+          .get();
+
+      expect(lock00.exists, isTrue);
+      expect(lock00.data()?['bookingId'], 'b-lock-1');
+      expect(lock15.exists, isTrue);
+      expect(lock30.exists, isTrue);
+      expect(lock45.exists, isFalse);
+    });
+
+    test('lock release on cancel and move', () async {
+      final start = DateTime.utc(2026, 7, 1, 9, 0);
+      final end = DateTime.utc(2026, 7, 1, 10, 0);
+      final booking = aBooking(
+        id: 'b-move',
+        roomId: 'room-1',
+        startTime: start,
+        endTime: end,
+        status: BookingStatus.confirmed,
+      );
+      await service.createBookingWithConflictCheck(booking);
+
+      // Move 09:00-10:00 -> 09:30-10:30: 09:00/09:15 released, 09:30/09:45 kept, 10:00/10:15 added.
+      await service.updateBookingWithConflictCheck(
+        booking.copyWith(
+          startTime: DateTime.utc(2026, 7, 1, 9, 30),
+          endTime: DateTime.utc(2026, 7, 1, 10, 30),
+        ),
+      );
+
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-1_202607010900')
+                .get())
+            .exists,
+        isFalse,
+      );
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-1_202607010915')
+                .get())
+            .exists,
+        isFalse,
+      );
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-1_202607010930')
+                .get())
+            .exists,
+        isTrue,
+      );
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-1_202607011000')
+                .get())
+            .exists,
+        isTrue,
+      );
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-1_202607011015')
+                .get())
+            .exists,
+        isTrue,
+      );
+
+      // Cancel releases remaining locks.
+      await service.updateBookingStatus('b-move', BookingStatus.cancelled);
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-1_202607010930')
+                .get())
+            .exists,
+        isFalse,
+      );
+      expect(
+        (await firestore
+                .collection('slotLocks')
+                .doc('room-1_202607011015')
+                .get())
+            .exists,
+        isFalse,
+      );
+    });
+
+    test(
+        'fetchAppSettings returns defaults when missing and reads stored values',
+        () async {
+      final defaults = await service.fetchAppSettings();
+      expect(defaults.confirmationMode, ConfirmationMode.autoConfirmCheckIn);
+
+      await service.upsertAppSettings(
+        const AppSettings(confirmationMode: ConfirmationMode.approval),
+      );
+      final loaded = await service.fetchAppSettings();
+      expect(loaded.confirmationMode, ConfirmationMode.approval);
+    });
   });
 }

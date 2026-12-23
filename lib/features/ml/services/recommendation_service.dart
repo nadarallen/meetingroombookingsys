@@ -21,7 +21,8 @@ class RecommendationService {
         .where((b) =>
             b.userId == userId &&
             b.startTime.isBefore(DateTime.now()) &&
-            b.status == BookingStatus.confirmed)
+            (b.status == BookingStatus.confirmed ||
+                b.status == BookingStatus.completed))
         .toList();
 
     // If no booking history, return empty

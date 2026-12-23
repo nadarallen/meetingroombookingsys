@@ -184,6 +184,95 @@ class BookingViewModel extends ChangeNotifier {
     }
   }
 
+  Future<bool> approveBooking(String bookingId) async {
+    _infoMessage = null;
+    try {
+      _error = null;
+      await _syncManager.updateBookingStatus(
+          bookingId, db.BookingStatus.confirmed);
+      await load(roomId: _activeRoomId);
+      return true;
+    } on FirebaseException catch (e) {
+      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } catch (_) {
+      _error = 'Unable to approve booking. Please try again.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> rejectBooking(String bookingId) async {
+    _infoMessage = null;
+    try {
+      _error = null;
+      await _syncManager.updateBookingStatus(
+          bookingId, db.BookingStatus.rejected);
+      await load(roomId: _activeRoomId);
+      return true;
+    } on FirebaseException catch (e) {
+      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } catch (_) {
+      _error = 'Unable to reject booking. Please try again.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> checkIn(String bookingId, {DateTime? now}) async {
+    _infoMessage = null;
+    final booking = await _localDatabase.getBookingById(bookingId);
+    if (booking == null || booking.status != db.BookingStatus.confirmed) {
+      _error = 'Only confirmed bookings can be checked in.';
+      notifyListeners();
+      return false;
+    }
+
+    final clock = now ?? DateTime.now();
+    final settings = _syncManager.appSettings;
+    final windowStart = booking.startTime.subtract(const Duration(minutes: 15));
+    final rawEnd =
+        booking.startTime.add(Duration(minutes: settings.checkInWindowMinutes));
+    final windowEnd =
+        rawEnd.isAfter(booking.endTime) ? booking.endTime : rawEnd;
+
+    if (clock.isBefore(windowStart)) {
+      _error = 'Check-in opens 15 minutes before the start time.';
+      notifyListeners();
+      return false;
+    }
+    if (clock.isAfter(windowEnd)) {
+      try {
+        await _syncManager.updateBookingStatus(
+            bookingId, db.BookingStatus.noShow);
+      } catch (_) {}
+      await load(roomId: _activeRoomId);
+      _error = 'Check-in window has closed.';
+      notifyListeners();
+      return false;
+    }
+
+    try {
+      _error = null;
+      await _syncManager.checkInBooking(bookingId, now: clock);
+      await load(roomId: _activeRoomId);
+      return true;
+    } on FirebaseException catch (e) {
+      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } catch (_) {
+      _error = 'Unable to check in. Please try again.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> reconcileBookings({DateTime? now}) async {
+    await _syncManager.reconcileBookingLifecycles(
+      userId: _currentUserId(),
+      now: now,
+    );
+    await load(roomId: _activeRoomId);
+  }
+
   Future<bool> _handleFirebaseWriteError(
     FirebaseException e, {
     String? reloadRoomId,

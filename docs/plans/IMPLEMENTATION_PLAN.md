@@ -425,7 +425,7 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Tests: everything in the behaviour list, each with its own test.
 - Acceptance: `A-TEST` + `A-COV`.
 
-### [ ] M6-03 Slot locks and the confirmation flow
+### [x] M6-03 Slot locks and the confirmation flow
 - Files (owned): `firestore_service.dart`, `booking_view_model.dart`, `lib/features/bookings/**`, new `lib/core/database/models/app_settings.dart`, related tests.
 - Behaviour: creating, moving and cancelling a booking takes and releases its 15-minute slot locks in one batch or transaction; confirmation mode is read from `settings/app` (default auto-confirm plus check-in): auto-confirm sets `confirmed` when the server accepts; approval mode leaves `pending` until an admin approves or rejects; check-in inside the window marks `checkedIn`, and a missed check-in becomes `noShow` and frees the room; past confirmed bookings become `completed`. Recommendations, analytics and the no-show predictor then get data.
 - Tests: each mode's transitions; lock release on cancel and move; recommendations appear after a confirmed past booking.

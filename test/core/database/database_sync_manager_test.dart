@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/ml/services/analytics_service.dart';
 import 'package:meeting_room_booking/features/ml/services/recommendation_service.dart';
@@ -717,6 +718,153 @@ void main() {
       expect(await localDb.getRooms(), isEmpty);
       expect(await localDb.getUsers(), isEmpty);
       expect(await localDb.getBookings(), isEmpty);
+    });
+
+    group('confirmation modes and lifecycles', () {
+      test(
+          'approval mode leaves pending until admin approves or rejects (releasing locks)',
+          () async {
+        await remoteService.upsertAppSettings(
+          const AppSettings(confirmationMode: ConfirmationMode.approval),
+        );
+        await localDb.upsertRoom(aRoom(id: 'room-1'));
+        await localDb.upsertUser(anAppUser(id: 'user-1'));
+
+        final start = DateTime.utc(2026, 7, 1, 9, 0);
+        final end = DateTime.utc(2026, 7, 1, 9, 30);
+        await syncManager.createBooking(
+          aBooking(
+            id: 'b-app-1',
+            roomId: 'room-1',
+            startTime: start,
+            endTime: end,
+            status: BookingStatus.pending,
+          ),
+        );
+
+        expect((await localDb.getBookingById('b-app-1'))?.status,
+            BookingStatus.pending);
+        expect(
+          (await firestore
+                  .collection('slotLocks')
+                  .doc('room-1_202607010900')
+                  .get())
+              .exists,
+          isTrue,
+        );
+
+        // Rejecting frees the slot lock.
+        await syncManager.updateBookingStatus(
+            'b-app-1', BookingStatus.rejected);
+        expect((await localDb.getBookingById('b-app-1'))?.status,
+            BookingStatus.rejected);
+        expect(
+          (await firestore
+                  .collection('slotLocks')
+                  .doc('room-1_202607010900')
+                  .get())
+              .exists,
+          isFalse,
+        );
+
+        // Another pending booking can now use the freed slot and be approved.
+        await syncManager.createBooking(
+          aBooking(
+            id: 'b-app-2',
+            roomId: 'room-1',
+            startTime: start,
+            endTime: end,
+            status: BookingStatus.pending,
+          ),
+        );
+        await syncManager.updateBookingStatus(
+            'b-app-2', BookingStatus.confirmed);
+        expect((await localDb.getBookingById('b-app-2'))?.status,
+            BookingStatus.confirmed);
+      });
+
+      test(
+          'auto_confirm_checkin: check-in marks checkedIn, missed check-in becomes noShow and frees room',
+          () async {
+        await remoteService.upsertAppSettings(
+          const AppSettings(
+            confirmationMode: ConfirmationMode.autoConfirmCheckIn,
+            checkInWindowMinutes: 15,
+          ),
+        );
+        await localDb.upsertRoom(aRoom(id: 'room-1'));
+        await localDb.upsertUser(anAppUser(id: 'user-1'));
+
+        final t0 = DateTime.utc(2026, 7, 1, 9, 0);
+        await syncManager.createBooking(
+          aBooking(
+            id: 'b-checked',
+            roomId: 'room-1',
+            startTime: t0,
+            endTime: t0.add(const Duration(minutes: 30)),
+            status: BookingStatus.pending,
+          ),
+        );
+        await syncManager.createBooking(
+          aBooking(
+            id: 'b-missed',
+            roomId: 'room-1',
+            startTime: t0.add(const Duration(hours: 1)),
+            endTime: t0.add(const Duration(hours: 1, minutes: 30)),
+            status: BookingStatus.pending,
+          ),
+        );
+
+        await syncManager.checkInBooking('b-checked', now: t0);
+        expect((await localDb.getBookingById('b-checked'))?.checkedIn, isTrue);
+
+        // At 10:20 (past b-missed's 10:15 window and past b-checked's 09:30 end):
+        await syncManager.reconcileBookingLifecycles(
+          now: DateTime.utc(2026, 7, 1, 10, 20),
+        );
+
+        expect((await localDb.getBookingById('b-checked'))?.status,
+            BookingStatus.completed);
+        expect((await localDb.getBookingById('b-missed'))?.status,
+            BookingStatus.noShow);
+        expect(
+          (await firestore
+                  .collection('slotLocks')
+                  .doc('room-1_202607011000')
+                  .get())
+              .exists,
+          isFalse,
+        );
+      });
+
+      test(
+          'auto_confirm_only: past confirmed booking becomes completed without check-in',
+          () async {
+        await remoteService.upsertAppSettings(
+          const AppSettings(confirmationMode: ConfirmationMode.autoConfirmOnly),
+        );
+        await localDb.upsertRoom(aRoom(id: 'room-1'));
+        await localDb.upsertUser(anAppUser(id: 'user-1'));
+
+        final t0 = DateTime.utc(2026, 7, 1, 9, 0);
+        await syncManager.createBooking(
+          aBooking(
+            id: 'b-auto-only',
+            roomId: 'room-1',
+            startTime: t0,
+            endTime: t0.add(const Duration(minutes: 30)),
+            status: BookingStatus.pending,
+          ),
+        );
+        expect((await localDb.getBookingById('b-auto-only'))?.status,
+            BookingStatus.confirmed);
+
+        await syncManager.reconcileBookingLifecycles(
+          now: t0.add(const Duration(minutes: 45)),
+        );
+        expect((await localDb.getBookingById('b-auto-only'))?.status,
+            BookingStatus.completed);
+      });
     });
   });
 }
