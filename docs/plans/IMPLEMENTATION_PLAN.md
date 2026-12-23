@@ -368,7 +368,7 @@ Test layout mirrors `lib/`: `test/core/...`, `test/features/...`, `test/shared/.
   - Signing in needs a demo account on the user's Firebase project. If Antigravity has no credentials, **stop and hand off to the user (U-7)** with the exact script usage. Never commit credentials, and never put real names or emails in the screenshots. Use "Asha Example".
 - Acceptance: the files exist with their sizes recorded, or "user-assisted: pending U-7" is noted in TASKS.md.
 
-### [ ] M5-02 README additions
+### [x] M5-02 README additions
 - Requirements: DOC-1, DOC-2.
 - Files (owned): `README.md` (**prepend only**).
 - Behaviour:
