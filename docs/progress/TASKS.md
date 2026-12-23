@@ -9,6 +9,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 - **User actions:** U-1..U-6 per `docs/RELEASING.md` (save live rules, `firebase deploy --only firestore:rules`, audit admins, enable secret scanning/push protection/immutable releases, set `MRBS_*` secrets + `MRBS_CERT_SHA256` var, push tag). U-7 in M5.
 - **Next action:** Final `qa-reviewer` review (M5 exit gate). M5-01 is user-assisted: pending U-7 (screenshots, demo GIF).
 - **Fixed (2026-12-23):** `Booking.fromCloudMap` and `AppUser.fromCloudMap` now convert Firestore `Timestamp` values; a FirestoreService read-back test checks start and end times. Other defects are listed in README "Limitations".
+- **Three gaps fixed (2026-12-23):** queued deletes are sent as deletes; accepted bookings are `confirmed`; `/admin/users` and `/admin/analytics` are routed and the Settings tile is gone. flutter tests 129/129, analyze 41 infos (baseline). M6-02..M6-04 build on this code (M6-04 wants tab deep links and `/admin/settings`).
 - **Blockers:** none (remote `main` is pushed and CI has run; signed tag release awaits user actions U-1..U-6).
 
 ## Board

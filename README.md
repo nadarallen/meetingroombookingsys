@@ -88,15 +88,13 @@ See [SECURITY.md](SECURITY.md) for reporting, the Firebase security model and kn
 
 Known defects:
 
-- Sync can overwrite unsent local edits with the cloud copy, and a queued delete is re-sent as a create.
 - The double-booking check is not atomic: two devices booking at the same moment can both succeed.
 - Queued changes are retried only when the app starts, and the first cloud sync is not retried after you sign in.
 - "Make Admin" in user management writes an `isAdmin` field that grants nothing. Set `role` in the Firebase console instead.
-- The home screen's user management, settings and analytics shortcuts point to routes that do not exist. Use the dashboard tabs.
-- There is no approval flow: new bookings stay `pending`, so recommendations and analytics that count only `confirmed` bookings stay empty.
 
 Scope:
 
+- There is no approval flow: a booking is `pending` until the server accepts it, then `confirmed`. Bookings stored as `pending` by an earlier build stay so until edited.
 - Cloud Functions are an unmodified template. No functions are deployed by this project.
 - The admin broadcast is simulated: it sends nothing to other devices.
 - The AI concierge and Google Maps need your own keys and are not configured in release builds. Keys passed with `--dart-define` can be extracted from an APK.

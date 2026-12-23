@@ -28,9 +28,9 @@ The layering is not uniform: auth has a repository interface, while booking view
 1. Check for an overlap in the local database. If there is one, throw `BookingConflictException`.
 2. Save locally with `syncStatus = pending_up`.
 3. Run `createBookingWithConflictCheck` against Firestore.
-4. On success mark it `synced`. On a conflict mark it `failed`. On a `FirebaseException` leave it pending and rethrow.
+4. The server copy is written with status `confirmed`, and on success the local row becomes `confirmed` and `synced`. On a conflict mark it `failed`. On a `FirebaseException` leave it `pending` and rethrow.
 
-**The pending queue** is not a separate table. It is every booking whose `sync_status` is not `synced`. `pushPendingChanges()` walks it at app start.
+**The pending queue** is not a separate table. It is every booking whose `sync_status` is not `synced`. `pushPendingChanges()` walks it at app start: queued deletes first (sent as deletes, then purged), then the rest. A download never overwrites a queued delete or edit, except that a cloud cancellation beats a queued edit, so a cancelled booking is not revived.
 
 **Conflict detection.** Two intervals overlap when `existing.start < new.end` and `existing.end > new.start`, for the same room, ignoring cancelled bookings and the booking itself. Back-to-back meetings do not conflict.
 
@@ -38,8 +38,9 @@ The layering is not uniform: auth has a repository interface, while booking view
 
 - Fixed: `Booking.fromCloudMap` and `AppUser.fromCloudMap` once ignored Firestore `Timestamp` values, so a booking read from the cloud got the current time as its start and end. They now convert with `toDate()`, and a test writes a booking to Firestore, reads it back and checks both times.
 - The Firestore overlap query runs inside `runTransaction` but not through the transaction object, so it is not isolated. Two clients can both pass the check.
-- `pushPendingChanges()` treats every unsynced row as a create, so a `pending_delete` tombstone would be written back, and `failed` rows are retried.
-- `initialize()` downloads before pushing, and upserts replace rows, so an unsent local edit can be overwritten.
+- Queued edits are pushed through the create path, and `failed` rows are retried.
+- `initialize()` still downloads before pushing. Unsent rows are skipped, but a queued edit then overwrites any newer cloud edit (last write wins).
+- Rows deleted in the cloud are not removed from the local cache.
 - There is no connectivity listener or retry timer. If the first sync fails (for example, signed out, so the rules deny the read), listeners are not attached until a later app start.
 - When a write fails offline, the UI reports an error even though the row is saved as pending.
 - Room writes swallow cloud errors and are not queued.
@@ -124,7 +125,7 @@ Two caveats: the fix is live only after `firebase deploy --only firestore:rules`
 21. **Why must users uninstall an older debug build?** Android only upgrades an app signed with the same certificate.
 22. **Is the ML really machine learning?** No. They are weighted rules over booking history.
 23. **Does the admin broadcast work?** No. It waits, logs and reports success without sending to other devices. Real delivery needs a trusted server with FCM.
-24. **What would you fix first?** The sync queue, then atomic conflict detection.
+24. **What would you fix first?** Atomic conflict detection, then retrying the queue when connectivity returns.
 
 ## 8. What I'd do next
 
