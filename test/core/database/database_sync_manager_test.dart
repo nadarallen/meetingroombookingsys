@@ -5,6 +5,8 @@ import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
+import 'package:meeting_room_booking/features/ml/services/analytics_service.dart';
+import 'package:meeting_room_booking/features/ml/services/recommendation_service.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/test_helpers.dart';
@@ -428,6 +430,119 @@ void main() {
       await seedTombstone('b-old');
 
       expect(await localDb.hasBookingConflict(aBooking(id: 'b-new')), isFalse);
+    });
+
+    final offline =
+        FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+
+    DatabaseSyncManager offlineManager() {
+      final remote = _MockFirestoreService();
+      when(() => remote.createBookingWithConflictCheck(any()))
+          .thenThrow(offline);
+      when(() => remote.updateBookingStatus(any(), any())).thenThrow(offline);
+      return DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: remote,
+      );
+    }
+
+    Future<String?> cloudStatus(String id) async =>
+        (await firestore.collection('bookings').doc(id).get()).data()?['status']
+            as String?;
+
+    Booking newBooking(String id) =>
+        aBooking(id: id, status: BookingStatus.pending);
+
+    test('an online create ends confirmed in both stores', () async {
+      await syncManager.createBooking(newBooking('b-on'));
+
+      final local = await localDb.getBookingById('b-on');
+      expect(local?.status, BookingStatus.confirmed);
+      expect(local?.syncStatus, SyncStatus.synced);
+      expect(await cloudStatus('b-on'), 'confirmed');
+    });
+
+    test('an offline create stays pending until it syncs', () async {
+      await expectLater(
+        offlineManager().createBooking(newBooking('b-off')),
+        throwsA(isA<FirebaseException>()),
+      );
+      expect((await localDb.getBookingById('b-off'))?.status,
+          BookingStatus.pending);
+
+      await syncManager.pushPendingChanges();
+
+      expect((await localDb.getBookingById('b-off'))?.status,
+          BookingStatus.confirmed);
+      expect(await cloudStatus('b-off'), 'confirmed');
+    });
+
+    test('a booking cancelled offline stays cancelled after a restart',
+        () async {
+      await syncManager.createBooking(newBooking('b-c'));
+      await expectLater(
+        offlineManager().updateBookingStatus('b-c', BookingStatus.cancelled),
+        throwsA(isA<FirebaseException>()),
+      );
+      // Another booking has since taken an overlapping slot in the cloud.
+      await remoteService.upsertBooking(aBooking(id: 'b-other'));
+
+      await syncManager.syncFromCloud();
+      await syncManager.pushPendingChanges();
+
+      final local = await localDb.getBookingById('b-c');
+      expect(local?.status, BookingStatus.cancelled);
+      expect(local?.syncStatus, SyncStatus.synced);
+      expect(await cloudStatus('b-c'), 'cancelled');
+    });
+
+    test('a queued edit cannot revive a booking cancelled in the cloud',
+        () async {
+      final booking = aBooking(id: 'b-r', syncStatus: SyncStatus.pendingUp);
+      await localDb.upsertBooking(booking);
+      await remoteService.upsertBooking(
+        booking.copyWith(status: BookingStatus.cancelled),
+      );
+
+      await syncManager.pushPendingChanges();
+
+      expect((await localDb.getBookingById('b-r'))?.status,
+          BookingStatus.cancelled);
+      expect(await cloudStatus('b-r'), 'cancelled');
+    });
+
+    test('updating a booking cancelled elsewhere is rejected', () async {
+      await syncManager.createBooking(newBooking('b-u'));
+      await remoteService.updateBookingStatus('b-u', BookingStatus.cancelled);
+      final local = (await localDb.getBookingById('b-u'))!;
+
+      // First against the stale local copy, then against the refreshed one.
+      for (var i = 0; i < 2; i++) {
+        await expectLater(
+          syncManager.updateBooking(local.copyWith(title: 'Again')),
+          throwsA(isA<BookingCancelledException>()),
+        );
+      }
+
+      expect((await localDb.getBookingById('b-u'))?.status,
+          BookingStatus.cancelled);
+      expect(await cloudStatus('b-u'), 'cancelled');
+    });
+
+    test('recommendations and analytics count synced bookings', () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final start = DateTime.now().subtract(const Duration(days: 2));
+      await syncManager.createBooking(
+        aBooking(id: 'b-ml', status: BookingStatus.pending, startTime: start),
+      );
+
+      final recommended = await RecommendationService(localDatabase: localDb)
+          .getRecommendedRooms('user-1');
+      final heatmap =
+          await AnalyticsService(localDatabase: localDb).getPeakHoursHeatmap();
+
+      expect(recommended.map((r) => r.room.id), ['room-1']);
+      expect(heatmap, {start.hour: 1.0});
     });
   });
 }

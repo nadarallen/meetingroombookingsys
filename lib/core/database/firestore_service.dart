@@ -13,6 +13,11 @@ class BookingConflictException implements Exception {
   String toString() => 'BookingConflictException(message: $message)';
 }
 
+/// The cloud copy is cancelled, so a queued or new edit must not revive it.
+class BookingCancelledException extends BookingConflictException {
+  BookingCancelledException() : super('This booking has been cancelled.');
+}
+
 class FirestoreService {
   FirestoreService({FirebaseFirestore? firestore})
       : _firestore = firestore ?? FirebaseFirestore.instance;
@@ -111,6 +116,7 @@ class FirestoreService {
             'Room already booked for the selected slot.');
       }
 
+      await _rejectRevival(transaction, bookingRef, booking);
       transaction.set(
           bookingRef, booking.toCloudMap(), SetOptions(merge: true));
     });
@@ -136,9 +142,22 @@ class FirestoreService {
             'Room already booked for the selected slot.');
       }
 
+      await _rejectRevival(transaction, bookingRef, booking);
       transaction.set(
           bookingRef, booking.toCloudMap(), SetOptions(merge: true));
     });
+  }
+
+  Future<void> _rejectRevival(
+    Transaction transaction,
+    DocumentReference<Map<String, dynamic>> ref,
+    Booking booking,
+  ) async {
+    if (booking.status == BookingStatus.cancelled) return;
+    final current = await transaction.get(ref);
+    if (current.data()?['status'] == BookingStatus.cancelled.name) {
+      throw BookingCancelledException();
+    }
   }
 
   Future<void> updateBookingStatus(

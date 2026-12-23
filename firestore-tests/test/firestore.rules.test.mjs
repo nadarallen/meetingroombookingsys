@@ -478,6 +478,33 @@ describe('Firestore Security Rules', () => {
       await assertSucceeds(bookingRef.delete());
     });
 
+    it('owner can create and update a booking with status confirmed', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const bookingRef = testEnv
+        .authenticatedContext(MEMBER_UID)
+        .firestore()
+        .collection('bookings')
+        .doc('b-confirmed');
+      const confirmed = validBookingCloudMap(MEMBER_UID, { status: 'confirmed' });
+
+      await assertSucceeds(bookingRef.set(confirmed, { merge: true }));
+      await assertSucceeds(
+        bookingRef.set({ ...confirmed, title: 'Edited' }, { merge: true }),
+      );
+    });
+
+    it('deleting a missing booking is denied, so clients check it exists', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const bookingRef = testEnv
+        .authenticatedContext(MEMBER_UID)
+        .firestore()
+        .collection('bookings')
+        .doc('b-none');
+
+      await assertFails(bookingRef.delete());
+      await assertSucceeds(bookingRef.get());
+    });
+
     it('owner can cancel own booking', async () => {
       await seedMemberDoc(MEMBER_UID);
       await testEnv.withSecurityRulesDisabled(async (context) => {

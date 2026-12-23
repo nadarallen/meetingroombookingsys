@@ -107,10 +107,18 @@ class DatabaseSyncManager {
     for (final booking in pendingBookings
         .where((b) => b.syncStatus != SyncStatus.pendingDelete)) {
       try {
-        await remoteService.createBookingWithConflictCheck(
-          booking.copyWith(syncStatus: SyncStatus.synced),
-        );
-        await localDatabase.markBookingSynced(booking.id);
+        if (booking.status == BookingStatus.cancelled) {
+          // A cancellation frees a slot, so it needs no conflict check.
+          await remoteService.upsertBooking(
+            booking.copyWith(syncStatus: SyncStatus.synced),
+          );
+          await localDatabase.markBookingSynced(booking.id);
+          continue;
+        }
+        await remoteService.createBookingWithConflictCheck(_accepted(booking));
+        await _markAccepted(booking.id);
+      } on BookingCancelledException {
+        await _storeCancelled(booking);
       } on BookingConflictException {
         // mark as failed conflict to surface to UI
         await localDatabase.upsertBooking(
@@ -121,6 +129,35 @@ class DatabaseSyncManager {
         rethrow;
       }
     }
+  }
+
+  /// The copy sent to the server: once stored there, a booking is confirmed.
+  Booking _accepted(Booking booking) => booking.copyWith(
+        status: booking.status == BookingStatus.cancelled
+            ? BookingStatus.cancelled
+            : BookingStatus.confirmed,
+        syncStatus: SyncStatus.synced,
+      );
+
+  /// Confirms the local row after the server accepted it, unless it was
+  /// cancelled or deleted while the request was in flight.
+  Future<void> _markAccepted(String id) async {
+    final current = await _findBookingLocally(id);
+    if (current == null ||
+        current.status == BookingStatus.cancelled ||
+        current.syncStatus == SyncStatus.pendingDelete) {
+      return;
+    }
+    await localDatabase.upsertBooking(_accepted(current));
+  }
+
+  Future<void> _storeCancelled(Booking booking) async {
+    await localDatabase.upsertBooking(
+      booking.copyWith(
+        status: BookingStatus.cancelled,
+        syncStatus: SyncStatus.synced,
+      ),
+    );
   }
 
   Future<void> upsertRoom(Room room) async {
@@ -182,11 +219,9 @@ class DatabaseSyncManager {
 
     try {
       debugPrint('DatabaseSyncManager.createBooking: Attempting remote save');
-      await remoteService.createBookingWithConflictCheck(
-        pending.copyWith(syncStatus: SyncStatus.synced),
-      );
+      await remoteService.createBookingWithConflictCheck(_accepted(pending));
       debugPrint('DatabaseSyncManager.createBooking: Remote save successful');
-      await localDatabase.markBookingSynced(pending.id);
+      await _markAccepted(pending.id);
     } on BookingConflictException catch (e) {
       debugPrint(
           'DatabaseSyncManager.createBooking: BookingConflictException - ${e.message}');
@@ -211,6 +246,11 @@ class DatabaseSyncManager {
     debugPrint(
         'DatabaseSyncManager.updateBooking called with booking: ${booking.id}');
 
+    final existing = await _findBookingLocally(booking.id);
+    if (existing?.status == BookingStatus.cancelled) {
+      throw BookingCancelledException();
+    }
+
     // Check for local conflicts first (excluding the current booking)
     debugPrint(
         'DatabaseSyncManager.updateBooking: Checking for local conflicts');
@@ -222,7 +262,11 @@ class DatabaseSyncManager {
           'Room already booked for the selected slot.');
     }
 
+    // Unsent edits are unconfirmed until the server accepts them.
     final pending = booking.copyWith(
+      status: booking.status == BookingStatus.cancelled
+          ? BookingStatus.cancelled
+          : BookingStatus.pending,
       syncStatus: SyncStatus.pendingUp,
       updatedAt: DateTime.now(),
     );
@@ -232,11 +276,12 @@ class DatabaseSyncManager {
 
     try {
       debugPrint('DatabaseSyncManager.updateBooking: Attempting remote save');
-      await remoteService.updateBookingWithConflictCheck(
-        pending.copyWith(syncStatus: SyncStatus.synced),
-      );
+      await remoteService.updateBookingWithConflictCheck(_accepted(pending));
       debugPrint('DatabaseSyncManager.updateBooking: Remote save successful');
-      await localDatabase.markBookingSynced(pending.id);
+      await _markAccepted(pending.id);
+    } on BookingCancelledException {
+      await _storeCancelled(existing ?? pending);
+      rethrow;
     } on BookingConflictException catch (e) {
       debugPrint(
           'DatabaseSyncManager.updateBooking: BookingConflictException - ${e.message}');
@@ -262,7 +307,9 @@ class DatabaseSyncManager {
     BookingStatus status,
   ) async {
     final booking = await _findBookingLocally(bookingId);
-    if (booking == null) {
+    if (booking == null ||
+        (booking.status == BookingStatus.cancelled &&
+            status != BookingStatus.cancelled)) {
       return;
     }
 
