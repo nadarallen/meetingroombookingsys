@@ -1,0 +1,397 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
+import 'package:meeting_room_booking/core/database/firestore_service.dart';
+import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
+import 'package:meeting_room_booking/core/database/models/booking.dart';
+import 'package:meeting_room_booking/features/admin/presentation/pages/admin_analytics_page.dart';
+import 'package:meeting_room_booking/features/admin/presentation/pages/admin_dashboard_page.dart';
+import 'package:meeting_room_booking/features/admin/presentation/pages/broadcast_notification_page.dart';
+import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_view_model.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../helpers/test_helpers.dart';
+
+void main() {
+  late LocalDatabase localDb;
+  late FakeFirebaseFirestore firestore;
+  late FirestoreService remoteService;
+  late DatabaseSyncManager syncManager;
+  late FakeAuthRepository authRepo;
+  late AuthViewModel authVm;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    localDb = testWidgetLocalDatabase();
+    firestore = fakeFirestore();
+    remoteService = FirestoreService(firestore: firestore);
+    syncManager = DatabaseSyncManager(
+      localDatabase: localDb,
+      remoteService: remoteService,
+    );
+    authRepo = FakeAuthRepository(
+      initialUser: aUser(uid: 'admin-1', role: 'admin'),
+    );
+    authVm = AuthViewModel(authRepo, prefs)..init();
+  });
+
+  tearDown(() async {
+    authVm.dispose();
+    authRepo.dispose();
+    await syncManager.dispose();
+    await localDb.close();
+  });
+
+  testWidgets(
+      'overview hides Pending Approvals outside approval mode and shows it in approval mode',
+      (tester) async {
+    await localDb.upsertRoom(aRoom(id: 'room-1'));
+    await localDb.upsertUser(anAppUser(id: 'admin-1', role: 'admin'));
+    await localDb.upsertBooking(
+      aBooking(
+        id: 'b-p',
+        userId: 'admin-1',
+        status: BookingStatus.pending,
+      ),
+    );
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pending Approvals'), findsNothing);
+
+    await syncManager.updateAppSettings(
+      const AppSettings(confirmationMode: ConfirmationMode.approval),
+    );
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pending Approvals'), findsOneWidget);
+  });
+
+  testWidgets(
+      'overview quick actions open Analytics tab and Broadcast page with simulated label',
+      (tester) async {
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('View Analytics'));
+    await tester.tap(find.text('View Analytics'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminAnalyticsPage), findsOneWidget);
+
+    await tester.tap(find.text('Overview'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Send Broadcast'));
+    await tester.tap(find.text('Send Broadcast'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BroadcastNotificationPage), findsOneWidget);
+    expect(
+      find.textContaining('Simulated: no notification is sent'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'users tab shows fullName, booking/no-show counts, role toggle writes role with confirm dialog, and guards self and last admin',
+      (tester) async {
+    await firestore.collection('users').doc('admin-1').set({
+      'fullName': 'Admin Self',
+      'email': 'admin@example.com',
+      'role': 'admin',
+      'isActive': true,
+    });
+    await firestore.collection('users').doc('member-1').set({
+      'fullName': 'Asha Fullname',
+      'email': 'asha@example.com',
+      'role': 'member',
+      'isActive': true,
+    });
+    await syncManager.syncFromCloud();
+    await localDb.upsertRoom(aRoom(id: 'room-1'));
+    await localDb.upsertBookings([
+      aBooking(id: 'b-1', userId: 'member-1', status: BookingStatus.confirmed),
+      aBooking(
+        id: 'b-2',
+        userId: 'member-1',
+        status: BookingStatus.noShow,
+        startTime: DateTime.utc(2026, 6, 16, 9, 0),
+        endTime: DateTime.utc(2026, 6, 16, 10, 0),
+      ),
+    ]);
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(initialTab: AdminDashboardPage.usersTab),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Asha Fullname'), findsOneWidget);
+    expect(find.text('Admin Self'), findsOneWidget);
+    expect(find.text('Bookings: 2 • No-shows: 1'), findsOneWidget);
+    expect(find.text('Make Admin'), findsNothing);
+
+    // Try to demote self (also last admin): blocked with snackbar.
+    await tester.tap(find.byTooltip('User actions').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Make Admin'), findsNothing);
+    await tester.tap(find.text('Demote to Member'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('You cannot remove your own admin role.'),
+      findsOneWidget,
+    );
+
+    // Promote Asha to admin via confirm dialog.
+    await tester.tap(find.byTooltip('User actions').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Promote to Admin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Change User Role'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm'));
+    await tester.pumpAndSettle();
+
+    final promotedDoc =
+        await firestore.collection('users').doc('member-1').get();
+    expect(promotedDoc.data()?['role'], 'admin');
+    expect(promotedDoc.data()?.containsKey('isAdmin'), isFalse);
+
+    // Demote Asha back to member while admin-1 remains admin.
+    await tester.tap(find.byTooltip('User actions').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Demote to Member'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm'));
+    await tester.pumpAndSettle();
+
+    final demotedDoc =
+        await firestore.collection('users').doc('member-1').get();
+    expect(demotedDoc.data()?['role'], 'member');
+
+    // Toggle Asha inactive -> writes isActive: false.
+    await tester.tap(find.byTooltip('User actions').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deactivate'));
+    await tester.pumpAndSettle();
+
+    final deactivatedDoc =
+        await firestore.collection('users').doc('member-1').get();
+    expect(deactivatedDoc.data()?['isActive'], isFalse);
+  });
+
+  testWidgets(
+      'last-admin guard blocks demoting the only other admin when not self',
+      (tester) async {
+    await firestore.collection('users').doc('only-admin').set({
+      'fullName': 'Sole Admin',
+      'email': 'sole@example.com',
+      'role': 'admin',
+      'isActive': true,
+    });
+    await syncManager.syncFromCloud();
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(initialTab: AdminDashboardPage.usersTab),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('User actions').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Demote to Member'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cannot demote the last admin.'), findsOneWidget);
+    expect(
+      (await firestore.collection('users').doc('only-admin').get())
+          .data()?['role'],
+      'admin',
+    );
+  });
+
+  testWidgets('settings tab loads and saves settings/app round trip',
+      (tester) async {
+    await remoteService.upsertAppSettings(
+      const AppSettings(
+        businessStartHour: 8,
+        businessEndHour: 18,
+        maxBookingMinutes: 120,
+        bookingHorizonDays: 14,
+        slotSizeMinutes: 15,
+        confirmationMode: ConfirmationMode.autoConfirmCheckIn,
+        checkInWindowMinutes: 15,
+        reminderMinutesBefore: 10,
+      ),
+    );
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(initialTab: AdminDashboardPage.settingsTab),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Auto-confirm + check-in'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Admin approval').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Max booking (min)'),
+      '180',
+    );
+    await tester.ensureVisible(find.text('Save Settings'));
+    await tester.tap(find.text('Save Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Settings saved.'), findsOneWidget);
+    final saved = await remoteService.fetchAppSettings();
+    expect(saved.confirmationMode, ConfirmationMode.approval);
+    expect(saved.maxBookingMinutes, 180);
+  });
+
+  testWidgets(
+      'bookings tab filters, shows failed-sync rows, and approves pending bookings in approval mode',
+      (tester) async {
+    await syncManager.updateAppSettings(
+      const AppSettings(confirmationMode: ConfirmationMode.approval),
+    );
+    await localDb.upsertRoom(aRoom(id: 'room-1', name: 'Boardroom Alpha'));
+    await localDb.upsertUser(
+      anAppUser(id: 'user-1', displayName: 'Asha Example'),
+    );
+    await localDb.upsertBookings([
+      aBooking(
+        id: 'b-pending',
+        title: 'Pending Review',
+        status: BookingStatus.pending,
+      ),
+      aBooking(
+        id: 'b-failed',
+        title: 'Broken Sync',
+        status: BookingStatus.pending,
+        syncStatus: SyncStatus.failed,
+        lastSyncError: 'conflict',
+        startTime: DateTime.utc(2026, 6, 16, 9, 0),
+        endTime: DateTime.utc(2026, 6, 16, 10, 0),
+      ),
+    ]);
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(initialTab: AdminDashboardPage.bookingsTab),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pending Review'), findsOneWidget);
+    expect(find.text('Broken Sync'), findsOneWidget);
+    expect(find.text('Sync failed (conflict)'), findsOneWidget);
+
+    await tester.tap(find.text('Approve').first);
+    await tester.pumpAndSettle();
+
+    final updated = await localDb.getBookingById('b-pending');
+    expect(updated?.status, BookingStatus.confirmed);
+  });
+
+  testWidgets(
+      'analytics tab computes utilization, no-show rate, and copies CSV',
+      (tester) async {
+    String? copiedCsv;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copiedCsv = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    final recent = DateTime.now().subtract(const Duration(days: 1));
+    await localDb.upsertRoom(aRoom(id: 'room-1', name: 'Boardroom Alpha'));
+    await localDb.upsertUser(
+      anAppUser(id: 'user-1', displayName: 'Asha Example'),
+    );
+    await localDb.upsertBookings([
+      aBooking(
+        id: 'b-ok',
+        startTime: recent,
+        endTime: recent.add(const Duration(hours: 2)),
+        status: BookingStatus.completed,
+      ),
+      aBooking(
+        id: 'b-ns',
+        startTime: recent.add(const Duration(hours: 3)),
+        endTime: recent.add(const Duration(hours: 4)),
+        status: BookingStatus.noShow,
+      ),
+    ]);
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(initialTab: AdminDashboardPage.analyticsTab),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Utilization'), findsOneWidget);
+    expect(find.text('No-Show Rate'), findsOneWidget);
+    expect(find.text('50.0%'), findsOneWidget);
+
+    await tester.tap(find.text('Export CSV'));
+    await tester.pumpAndSettle();
+
+    expect(copiedCsv, isNotNull);
+    expect(copiedCsv, contains('summary,no_show_rate_percent,50.0'));
+    expect(copiedCsv, contains('room_utilization,Boardroom Alpha,'));
+  });
+}

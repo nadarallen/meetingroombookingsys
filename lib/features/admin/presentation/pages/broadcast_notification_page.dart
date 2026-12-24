@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/app_user.dart';
-import '../../../../shared/services/notification_service.dart';
 
 class BroadcastNotificationPage extends StatefulWidget {
   const BroadcastNotificationPage({super.key});
@@ -42,22 +41,22 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
     try {
       final localDatabase = context.read<LocalDatabase>();
       final users = await localDatabase.getUsers();
+      if (!mounted) return;
       setState(() {
         _users = users;
         _departments = [
           'All',
           ...users
               .map((u) => u.department)
-              .where((d) => d != null)
+              .where((d) => d != null && d.isNotEmpty)
               .cast<String>()
-              .toSet()
-              .toList()
+              .toSet(),
         ];
       });
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading users: $e')),
+          const SnackBar(content: Text('Unable to load users.')),
         );
       }
     }
@@ -72,7 +71,7 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
             .where((u) => u.isActive && u.department == _selectedDepartment)
             .toList();
       case 'admin':
-        return _users.where((u) => u.isActive && u.isAdmin).toList();
+        return _users.where((u) => u.isActive && u.role == 'admin').toList();
       default:
         return [];
     }
@@ -80,11 +79,14 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Broadcast Notification'),
         actions: [
           IconButton(
+            tooltip: 'Send simulated broadcast',
             onPressed: _sending ? null : _sendNotification,
             icon: _sending
                 ? const SizedBox(
@@ -101,15 +103,40 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildSimulatedBanner(colorScheme),
+            const SizedBox(height: 16),
             _buildTargetSelection(),
             const SizedBox(height: 24),
-            _buildMessageForm(),
+            _buildMessageForm(colorScheme),
             const SizedBox(height: 24),
             _buildSchedulingOptions(),
             const SizedBox(height: 24),
-            _buildPreview(),
+            _buildPreview(colorScheme),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildSimulatedBanner(ColorScheme colorScheme) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, color: colorScheme.onSecondaryContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Simulated: no notification is sent. Messages stay on this device.',
+              style: TextStyle(color: colorScheme.onSecondaryContainer),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -118,62 +145,69 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Target Audience',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            RadioListTile<String>(
-              title: const Text('All Users'),
-              subtitle: Text(
-                  '${_users.where((u) => u.isActive).length} active users'),
-              value: 'all',
-              groupValue: _selectedTarget,
-              onChanged: (value) => setState(() => _selectedTarget = value!),
-            ),
-            RadioListTile<String>(
-              title: const Text('Specific Department'),
-              subtitle: Text('${_targetUsers.length} users'),
-              value: 'department',
-              groupValue: _selectedTarget,
-              onChanged: (value) => setState(() => _selectedTarget = value!),
-            ),
-            if (_selectedTarget == 'department') ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: _selectedDepartment,
-                decoration: const InputDecoration(
-                  labelText: 'Department',
-                  border: OutlineInputBorder(),
+        child: RadioGroup<String>(
+          groupValue: _selectedTarget,
+          onChanged: (value) {
+            if (value != null) {
+              setState(() => _selectedTarget = value);
+            }
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Target Audience',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              RadioListTile<String>(
+                title: const Text('All Users'),
+                subtitle: Text(
+                    '${_users.where((u) => u.isActive).length} active users'),
+                value: 'all',
+              ),
+              RadioListTile<String>(
+                title: const Text('Specific Department'),
+                subtitle: Text('${_targetUsers.length} users'),
+                value: 'department',
+              ),
+              if (_selectedTarget == 'department') ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: _departments.contains(_selectedDepartment)
+                      ? _selectedDepartment
+                      : 'All',
+                  decoration: const InputDecoration(
+                    labelText: 'Department',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: _departments
+                      .map((dept) => DropdownMenuItem(
+                            value: dept,
+                            child: Text(dept),
+                          ))
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _selectedDepartment = value);
+                    }
+                  },
                 ),
-                items: _departments
-                    .map((dept) => DropdownMenuItem(
-                          value: dept,
-                          child: Text(dept),
-                        ))
-                    .toList(),
-                onChanged: (value) =>
-                    setState(() => _selectedDepartment = value!),
+              ],
+              RadioListTile<String>(
+                title: const Text('Admins Only'),
+                subtitle: Text(
+                    '${_users.where((u) => u.isActive && u.role == 'admin').length} admin users'),
+                value: 'admin',
               ),
             ],
-            RadioListTile<String>(
-              title: const Text('Admins Only'),
-              subtitle: Text(
-                  '${_users.where((u) => u.isActive && u.isAdmin).length} admin users'),
-              value: 'admin',
-              groupValue: _selectedTarget,
-              onChanged: (value) => setState(() => _selectedTarget = value!),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMessageForm() {
+  Widget _buildMessageForm(ColorScheme colorScheme) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -193,6 +227,7 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
                 hintText: 'Enter notification title',
               ),
               maxLength: 100,
+              onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -205,14 +240,15 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
               ),
               maxLines: 5,
               maxLength: 500,
+              onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
             Text(
               '${_messageController.text.length}/500 characters',
               style: TextStyle(
                 color: _messageController.text.length > 500
-                    ? Colors.red
-                    : Colors.grey,
+                    ? colorScheme.error
+                    : colorScheme.onSurfaceVariant,
                 fontSize: 12,
               ),
             ),
@@ -236,7 +272,7 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
             const SizedBox(height: 16),
             SwitchListTile(
               title: const Text('Schedule for later'),
-              subtitle: const Text('Send notification at a specific time'),
+              subtitle: const Text('Simulate a scheduled delivery time'),
               value: _isScheduled,
               onChanged: (value) => setState(() => _isScheduled = value),
             ),
@@ -257,7 +293,7 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
     );
   }
 
-  Widget _buildPreview() {
+  Widget _buildPreview(ColorScheme colorScheme) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -270,11 +306,12 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
             ),
             const SizedBox(height: 16),
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.blue[50],
+                color: colorScheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.blue[200]!),
+                border: Border.all(color: colorScheme.outlineVariant),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,7 +337,7 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
                     'To: ${_getTargetDescription()}',
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey[600],
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
                   if (_isScheduled && _scheduledTime != null)
@@ -308,7 +345,7 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
                       'Scheduled: ${_formatDateTime(_scheduledTime!)}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.grey[600],
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                 ],
@@ -325,9 +362,9 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
       case 'all':
         return 'All Users (${_users.where((u) => u.isActive).length})';
       case 'department':
-        return '${_selectedDepartment} Department (${_targetUsers.length})';
+        return '$_selectedDepartment Department (${_targetUsers.length})';
       case 'admin':
-        return 'Admins Only (${_users.where((u) => u.isActive && u.isAdmin).length})';
+        return 'Admins Only (${_users.where((u) => u.isActive && u.role == 'admin').length})';
       default:
         return 'Unknown';
     }
@@ -393,28 +430,18 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
     setState(() => _sending = true);
 
     try {
-      final notificationService = NotificationService.instance;
-
-      if (_isScheduled && _scheduledTime != null) {
-        // Schedule notification for later
-        await _scheduleNotification(notificationService);
-      } else {
-        // Send immediately
-        await _sendImmediateNotification(notificationService);
-      }
-
+      await Future<void>.delayed(const Duration(milliseconds: 50));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               _isScheduled
-                  ? 'Notification scheduled successfully'
-                  : 'Notification sent successfully',
+                  ? 'Simulated: notification scheduled locally (not sent).'
+                  : 'Simulated: notification previewed locally (not sent).',
             ),
           ),
         );
 
-        // Clear form
         _titleController.clear();
         _messageController.clear();
         setState(() {
@@ -422,43 +449,10 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
           _scheduledTime = null;
         });
       }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error sending notification: $e')),
-        );
-      }
     } finally {
-      setState(() => _sending = false);
+      if (mounted) {
+        setState(() => _sending = false);
+      }
     }
-  }
-
-  Future<void> _sendImmediateNotification(
-      NotificationService notificationService) async {
-    // In a real implementation, you would:
-    // 1. Get FCM tokens for target users
-    // 2. Send push notifications via FCM
-    // 3. Store notification in database for history
-
-    // For now, we'll simulate the notification
-    await Future.delayed(const Duration(seconds: 1));
-
-    // Simulate sending to each target user
-    for (final user in _targetUsers) {
-      // In real implementation: await notificationService.sendToUser(user.id, ...)
-      debugPrint('Sending notification to ${user.email}');
-    }
-  }
-
-  Future<void> _scheduleNotification(
-      NotificationService notificationService) async {
-    // In a real implementation, you would:
-    // 1. Store scheduled notification in database
-    // 2. Use Cloud Functions or local scheduling to send at the specified time
-
-    // For now, we'll just simulate scheduling
-    await Future.delayed(const Duration(seconds: 1));
-    debugPrint(
-        'Scheduled notification for ${_formatDateTime(_scheduledTime!)}');
   }
 }

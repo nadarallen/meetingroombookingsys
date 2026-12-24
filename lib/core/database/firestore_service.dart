@@ -174,6 +174,20 @@ class FirestoreService {
         .set(user.toCloudMap(), SetOptions(merge: true));
   }
 
+  Future<void> updateUserRole(String userId, String role) async {
+    await _usersCollection.doc(userId).set({
+      'role': role,
+      'updatedAt': DateTime.now().toUtc(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> updateUserActive(String userId, bool isActive) async {
+    await _usersCollection.doc(userId).set({
+      'isActive': isActive,
+      'updatedAt': DateTime.now().toUtc(),
+    }, SetOptions(merge: true));
+  }
+
   Future<void> upsertBooking(Booking booking) async {
     await _bookingsCollection
         .doc(booking.id)

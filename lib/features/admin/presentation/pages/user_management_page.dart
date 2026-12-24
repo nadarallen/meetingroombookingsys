@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/app_user.dart';
-import '../../../../core/database/database_sync_manager.dart';
+import '../../../../core/database/models/booking.dart';
+import '../../../../features/auth/presentation/viewmodels/auth_view_model.dart';
 
 class UserManagementPage extends StatefulWidget {
   const UserManagementPage({super.key});
@@ -15,7 +17,10 @@ class UserManagementPage extends StatefulWidget {
 class _UserManagementPageState extends State<UserManagementPage> {
   List<AppUser> _users = [];
   List<AppUser> _filteredUsers = [];
+  Map<String, _UserBookingStats> _bookingStats = {};
   bool _loading = false;
+  bool _refreshing = false;
+  String? _error;
   String _searchQuery = '';
   String _selectedDepartment = 'All';
   String _selectedRole = 'All';
@@ -28,55 +33,99 @@ class _UserManagementPageState extends State<UserManagementPage> {
   }
 
   Future<void> _loadUsers() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final localDatabase = context.read<LocalDatabase>();
       final users = await localDatabase.getUsers();
+      final bookings = await localDatabase.getBookings();
+      final stats = <String, _UserBookingStats>{};
+      for (final booking in bookings) {
+        final prev = stats[booking.userId] ?? const _UserBookingStats();
+        stats[booking.userId] = _UserBookingStats(
+          totalBookings: prev.totalBookings + 1,
+          noShows:
+              prev.noShows + (booking.status == BookingStatus.noShow ? 1 : 0),
+        );
+      }
+      if (!mounted) return;
       setState(() {
         _users = users;
+        _bookingStats = stats;
         _applyFilters();
       });
-    } catch (e) {
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Unable to load users.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _refreshFromCloud() async {
+    setState(() => _refreshing = true);
+    try {
+      final syncManager = context.read<DatabaseSyncManager?>();
+      if (syncManager != null) {
+        await syncManager.syncFromCloud();
+      }
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading users: $e')),
+          const SnackBar(
+            content:
+                Text('Could not refresh from cloud; showing cached users.'),
+          ),
         );
       }
     } finally {
-      setState(() => _loading = false);
+      await _loadUsers();
+      if (mounted) {
+        setState(() => _refreshing = false);
+      }
     }
   }
 
   void _applyFilters() {
-    setState(() {
-      _filteredUsers = _users.where((user) {
-        final matchesSearch = _searchQuery.isEmpty ||
-            user.email.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-            (user.displayName
-                    ?.toLowerCase()
-                    .contains(_searchQuery.toLowerCase()) ??
-                false);
+    final query = _searchQuery.trim().toLowerCase();
+    _filteredUsers = _users.where((user) {
+      final name = _displayName(user).toLowerCase();
+      final matchesSearch = query.isEmpty ||
+          name.contains(query) ||
+          user.email.toLowerCase().contains(query) ||
+          (user.department?.toLowerCase().contains(query) ?? false);
 
-        final matchesDepartment = _selectedDepartment == 'All' ||
-            user.department == _selectedDepartment;
+      final matchesDepartment = _selectedDepartment == 'All' ||
+          user.department == _selectedDepartment;
 
-        final matchesRole =
-            _selectedRole == 'All' || user.role == _selectedRole;
+      final matchesRole = _selectedRole == 'All' || user.role == _selectedRole;
 
-        final matchesStatus = !_showInactiveOnly || !user.isActive;
+      final matchesStatus = !_showInactiveOnly || !user.isActive;
 
-        return matchesSearch &&
-            matchesDepartment &&
-            matchesRole &&
-            matchesStatus;
-      }).toList();
-    });
+      return matchesSearch && matchesDepartment && matchesRole && matchesStatus;
+    }).toList();
   }
+
+  String _displayName(AppUser user) {
+    final name = user.displayName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return user.email;
+  }
+
+  int get _activeAdminCount =>
+      _users.where((u) => u.role == 'admin' && u.isActive).length;
+
+  int get _totalAdminCount => _users.where((u) => u.role == 'admin').length;
 
   List<String> get _departments {
     final departments = _users
         .map((u) => u.department)
-        .where((d) => d != null)
+        .where((d) => d != null && d.isNotEmpty)
         .cast<String>()
         .toSet()
         .toList();
@@ -86,82 +135,134 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   List<String> get _roles {
     final roles = _users.map((u) => u.role).toSet().toList();
+    if (!roles.contains('member')) roles.add('member');
+    if (!roles.contains('admin')) roles.add('admin');
     roles.sort();
     return ['All', ...roles];
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Column(
-        children: [
-          _buildFilters(),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _filteredUsers.isEmpty
-                    ? const Center(
+    final colorScheme = Theme.of(context).colorScheme;
+    final currentUserId = context.watch<AuthViewModel?>()?.user?.uid;
+
+    return Column(
+      children: [
+        _buildFilters(colorScheme),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
                         child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.people_outline,
-                                size: 64, color: Colors.grey),
-                            SizedBox(height: 16),
-                            Text('No users found'),
+                            Icon(Icons.error_outline,
+                                size: 48, color: colorScheme.error),
+                            const SizedBox(height: 12),
+                            Text(_error!, textAlign: TextAlign.center),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _loadUsers,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
+                            ),
                           ],
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _filteredUsers.length,
-                        itemBuilder: (context, index) {
-                          final user = _filteredUsers[index];
-                          return _UserCard(
-                            user: user,
-                            onToggleAdmin: () => _toggleAdmin(user),
-                            onToggleActive: () => _toggleActive(user),
-                            onViewDetails: () => _viewUserDetails(user),
-                          );
-                        },
                       ),
-          ),
-        ],
-      ),
+                    )
+                  : _filteredUsers.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.people_outline,
+                                  size: 64,
+                                  color: colorScheme.onSurfaceVariant),
+                              const SizedBox(height: 16),
+                              const Text('No users found'),
+                            ],
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _filteredUsers.length,
+                          itemBuilder: (context, index) {
+                            final user = _filteredUsers[index];
+                            final stats = _bookingStats[user.id] ??
+                                const _UserBookingStats();
+                            return _UserCard(
+                              user: user,
+                              displayName: _displayName(user),
+                              stats: stats,
+                              isSelf: currentUserId == user.id,
+                              onToggleRole: () =>
+                                  _confirmAndToggleRole(user, currentUserId),
+                              onToggleActive: () =>
+                                  _toggleActive(user, currentUserId),
+                              onViewDetails: () =>
+                                  _viewUserDetails(user, stats),
+                            );
+                          },
+                        ),
+        ),
+      ],
     );
   }
 
-  Widget _buildFilters() {
+  Widget _buildFilters(ColorScheme colorScheme) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: colorScheme.surfaceContainerLow,
+        border: Border(
+          bottom: BorderSide(color: colorScheme.outlineVariant),
+        ),
       ),
       child: Column(
         children: [
-          TextField(
-            decoration: const InputDecoration(
-              hintText: 'Search users...',
-              prefixIcon: Icon(Icons.search),
-              border: OutlineInputBorder(),
-            ),
-            onChanged: (value) {
-              setState(() => _searchQuery = value);
-              _applyFilters();
-            },
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search users...',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (value) {
+                    setState(() {
+                      _searchQuery = value;
+                      _applyFilters();
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Refresh users',
+                onPressed: _refreshing ? null : _refreshFromCloud,
+                icon: _refreshing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _selectedDepartment,
+                  initialValue: _departments.contains(_selectedDepartment)
+                      ? _selectedDepartment
+                      : 'All',
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Department',
                     border: OutlineInputBorder(),
@@ -169,19 +270,24 @@ class _UserManagementPageState extends State<UserManagementPage> {
                   items: _departments
                       .map((dept) => DropdownMenuItem(
                             value: dept,
-                            child: Text(dept),
+                            child: Text(dept, overflow: TextOverflow.ellipsis),
                           ))
                       .toList(),
                   onChanged: (value) {
-                    setState(() => _selectedDepartment = value!);
-                    _applyFilters();
+                    if (value == null) return;
+                    setState(() {
+                      _selectedDepartment = value;
+                      _applyFilters();
+                    });
                   },
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _selectedRole,
+                  initialValue:
+                      _roles.contains(_selectedRole) ? _selectedRole : 'All',
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Role',
                     border: OutlineInputBorder(),
@@ -189,29 +295,33 @@ class _UserManagementPageState extends State<UserManagementPage> {
                   items: _roles
                       .map((role) => DropdownMenuItem(
                             value: role,
-                            child: Text(role),
+                            child: Text(role, overflow: TextOverflow.ellipsis),
                           ))
                       .toList(),
                   onChanged: (value) {
-                    setState(() => _selectedRole = value!);
-                    _applyFilters();
+                    if (value == null) return;
+                    setState(() {
+                      _selectedRole = value;
+                      _applyFilters();
+                    });
                   },
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Row(
             children: [
               Checkbox(
                 value: _showInactiveOnly,
                 onChanged: (value) {
-                  setState(() => _showInactiveOnly = value ?? false);
-                  _applyFilters();
+                  setState(() {
+                    _showInactiveOnly = value ?? false;
+                    _applyFilters();
+                  });
                 },
               ),
-              const Text('Show inactive users only'),
-              const Spacer(),
+              const Expanded(child: Text('Show inactive users only')),
               Text('${_filteredUsers.length} users'),
             ],
           ),
@@ -220,131 +330,212 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
-  Future<void> _toggleAdmin(AppUser user) async {
+  Future<void> _confirmAndToggleRole(
+    AppUser user,
+    String? currentUserId,
+  ) async {
+    final isCurrentlyAdmin = user.role == 'admin';
+    if (isCurrentlyAdmin && user.id == currentUserId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('You cannot remove your own admin role.')),
+      );
+      return;
+    }
+    if (isCurrentlyAdmin &&
+        (_totalAdminCount <= 1 || (user.isActive && _activeAdminCount <= 1))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cannot demote the last admin.')),
+      );
+      return;
+    }
+
+    final nextRole = isCurrentlyAdmin ? 'member' : 'admin';
+    final name = _displayName(user);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Change User Role'),
+        content: Text(
+          isCurrentlyAdmin
+              ? 'Demote $name from admin to member?'
+              : 'Promote $name to admin?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
     try {
       final syncManager = context.read<DatabaseSyncManager>();
-      final updatedUser = user.copyWith(isAdmin: !user.isAdmin);
-      await syncManager.upsertUser(updatedUser);
+      await syncManager.updateUserRole(user.id, nextRole);
       await _loadUsers();
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${user.displayName ?? user.email} ${updatedUser.isAdmin ? 'granted' : 'revoked'} admin privileges',
-            ),
-          ),
+          SnackBar(content: Text('$name is now $nextRole.')),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating user: $e')),
+          const SnackBar(content: Text('Unable to update user role.')),
         );
       }
     }
   }
 
-  Future<void> _toggleActive(AppUser user) async {
+  Future<void> _toggleActive(AppUser user, String? currentUserId) async {
+    if (user.isActive && user.id == currentUserId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('You cannot deactivate your own account.')),
+      );
+      return;
+    }
+    if (user.isActive && user.role == 'admin' && _activeAdminCount <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cannot deactivate the last admin.')),
+      );
+      return;
+    }
+
     try {
       final syncManager = context.read<DatabaseSyncManager>();
-      final updatedUser = user.copyWith(isActive: !user.isActive);
-      await syncManager.upsertUser(updatedUser);
+      final nextActive = !user.isActive;
+      await syncManager.updateUserActive(user.id, nextActive);
       await _loadUsers();
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${user.displayName ?? user.email} ${updatedUser.isActive ? 'activated' : 'deactivated'}',
+              '${_displayName(user)} ${nextActive ? 'activated' : 'deactivated'}.',
             ),
           ),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating user: $e')),
+          const SnackBar(content: Text('Unable to update user status.')),
         );
       }
     }
   }
 
-  void _viewUserDetails(AppUser user) {
+  void _viewUserDetails(AppUser user, _UserBookingStats stats) {
     showDialog(
       context: context,
-      builder: (context) => _UserDetailsDialog(user: user),
+      builder: (context) => _UserDetailsDialog(
+        user: user,
+        displayName: _displayName(user),
+        stats: stats,
+      ),
     );
   }
+}
+
+class _UserBookingStats {
+  const _UserBookingStats({this.totalBookings = 0, this.noShows = 0});
+
+  final int totalBookings;
+  final int noShows;
 }
 
 class _UserCard extends StatelessWidget {
   const _UserCard({
     required this.user,
-    required this.onToggleAdmin,
+    required this.displayName,
+    required this.stats,
+    required this.isSelf,
+    required this.onToggleRole,
     required this.onToggleActive,
     required this.onViewDetails,
   });
 
   final AppUser user;
-  final VoidCallback onToggleAdmin;
+  final String displayName;
+  final _UserBookingStats stats;
+  final bool isSelf;
+  final VoidCallback onToggleRole;
   final VoidCallback onToggleActive;
   final VoidCallback onViewDetails;
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isRoleAdmin = user.role == 'admin';
+
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: user.isActive ? Colors.blue : Colors.grey,
+          backgroundColor: user.isActive
+              ? colorScheme.primaryContainer
+              : colorScheme.surfaceContainerHighest,
           child: Text(
-            (user.displayName?.isNotEmpty == true
-                    ? user.displayName![0]
-                    : user.email[0])
-                .toUpperCase(),
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold),
+            (displayName.isNotEmpty ? displayName[0] : '?').toUpperCase(),
+            style: TextStyle(
+              color: user.isActive
+                  ? colorScheme.onPrimaryContainer
+                  : colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
-        title: Text(user.displayName ?? user.email),
+        title: Text(displayName),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(user.email),
-            if (user.department != null) Text('Department: ${user.department}'),
-            Row(
+            if (user.department != null && user.department!.isNotEmpty)
+              Text('Department: ${user.department}'),
+            Text(
+              'Bookings: ${stats.totalBookings} • No-shows: ${stats.noShows}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
               children: [
                 Chip(
                   label: Text(user.role),
-                  backgroundColor:
-                      user.role == 'admin' ? Colors.red[100] : Colors.blue[100],
+                  backgroundColor: isRoleAdmin
+                      ? colorScheme.primaryContainer
+                      : colorScheme.surfaceContainerHighest,
+                  labelStyle: TextStyle(
+                    color: isRoleAdmin
+                        ? colorScheme.onPrimaryContainer
+                        : colorScheme.onSurfaceVariant,
+                  ),
                 ),
-                if (user.isAdmin) ...[
-                  const SizedBox(width: 4),
-                  const Chip(
-                    label: Text('Admin'),
-                    backgroundColor: Colors.red,
-                    labelStyle: TextStyle(color: Colors.white, fontSize: 10),
+                if (!user.isActive)
+                  Chip(
+                    label: const Text('Inactive'),
+                    backgroundColor: colorScheme.errorContainer,
+                    labelStyle: TextStyle(color: colorScheme.onErrorContainer),
                   ),
-                ],
-                if (!user.isActive) ...[
-                  const SizedBox(width: 4),
-                  const Chip(
-                    label: Text('Inactive'),
-                    backgroundColor: Colors.grey,
-                    labelStyle: TextStyle(color: Colors.white, fontSize: 10),
-                  ),
-                ],
               ],
             ),
           ],
         ),
         trailing: PopupMenuButton<String>(
+          tooltip: 'User actions',
           onSelected: (value) {
             switch (value) {
-              case 'admin':
-                onToggleAdmin();
+              case 'role':
+                onToggleRole();
                 break;
               case 'active':
                 onToggleActive();
@@ -356,13 +547,14 @@ class _UserCard extends StatelessWidget {
           },
           itemBuilder: (context) => [
             PopupMenuItem(
-              value: 'admin',
+              value: 'role',
               child: Row(
                 children: [
-                  Icon(
-                      user.isAdmin ? Icons.admin_panel_settings : Icons.person),
+                  Icon(isRoleAdmin
+                      ? Icons.person_outline
+                      : Icons.admin_panel_settings_outlined),
                   const SizedBox(width: 8),
-                  Text(user.isAdmin ? 'Remove Admin' : 'Make Admin'),
+                  Text(isRoleAdmin ? 'Demote to Member' : 'Promote to Admin'),
                 ],
               ),
             ),
@@ -380,7 +572,7 @@ class _UserCard extends StatelessWidget {
               value: 'details',
               child: Row(
                 children: [
-                  Icon(Icons.info),
+                  Icon(Icons.info_outline),
                   SizedBox(width: 8),
                   Text('View Details'),
                 ],
@@ -394,26 +586,32 @@ class _UserCard extends StatelessWidget {
 }
 
 class _UserDetailsDialog extends StatelessWidget {
-  const _UserDetailsDialog({required this.user});
+  const _UserDetailsDialog({
+    required this.user,
+    required this.displayName,
+    required this.stats,
+  });
 
   final AppUser user;
+  final String displayName;
+  final _UserBookingStats stats;
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(user.displayName ?? user.email),
+      title: Text(displayName),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _DetailRow('Name', displayName),
           _DetailRow('Email', user.email),
-          if (user.displayName != null)
-            _DetailRow('Display Name', user.displayName!),
           if (user.department != null)
             _DetailRow('Department', user.department!),
           _DetailRow('Role', user.role),
-          _DetailRow('Admin', user.isAdmin ? 'Yes' : 'No'),
           _DetailRow('Active', user.isActive ? 'Yes' : 'No'),
+          _DetailRow('Bookings', '${stats.totalBookings}'),
+          _DetailRow('No-shows', '${stats.noShows}'),
           _DetailRow('Created', _formatDate(user.createdAt)),
           _DetailRow('Last Updated', _formatDate(user.updatedAt)),
         ],

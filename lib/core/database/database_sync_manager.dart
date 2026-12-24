@@ -309,6 +309,38 @@ class DatabaseSyncManager {
     await remoteService.upsertUser(user);
   }
 
+  Future<void> updateAppSettings(AppSettings settings) async {
+    await remoteService.upsertAppSettings(settings);
+    _appSettings = settings;
+  }
+
+  Future<void> updateUserRole(String userId, String role) async {
+    await remoteService.updateUserRole(userId, role);
+    final existing = await localDatabase.getUserById(userId);
+    if (existing != null) {
+      await localDatabase.upsertUser(
+        existing.copyWith(
+          role: role,
+          isAdmin: role == 'admin',
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+  }
+
+  Future<void> updateUserActive(String userId, bool isActive) async {
+    await remoteService.updateUserActive(userId, isActive);
+    final existing = await localDatabase.getUserById(userId);
+    if (existing != null) {
+      await localDatabase.upsertUser(
+        existing.copyWith(
+          isActive: isActive,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+  }
+
   Future<void> createBooking(Booking booking) async {
     final hasLocalConflict = await localDatabase.hasBookingConflict(booking);
     if (hasLocalConflict) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../domain/entities/user_profile.dart';
@@ -12,15 +14,55 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Stream<UserProfile?> userStream() {
-    return _remote.authStateChanges().asyncMap((user) async {
-      if (user == null) return null;
-      final data = await _remote.fetchUserProfile(user.uid) ?? {};
-      return UserProfile.fromMap(
-        user.uid,
-        data,
-        email: user.email ?? '',
-      );
-    });
+    StreamSubscription<User?>? authSub;
+    StreamSubscription<Map<String, dynamic>?>? profileSub;
+    late final StreamController<UserProfile?> controller;
+
+    controller = StreamController<UserProfile?>(
+      onListen: () {
+        authSub = _remote.authStateChanges().listen(
+          (user) {
+            profileSub?.cancel();
+            profileSub = null;
+            if (user == null) {
+              if (!controller.isClosed) {
+                controller.add(null);
+              }
+              return;
+            }
+            profileSub = _remote.watchUserProfile(user.uid).listen(
+              (data) {
+                if (!controller.isClosed) {
+                  controller.add(
+                    UserProfile.fromMap(
+                      user.uid,
+                      data ?? const <String, dynamic>{},
+                      email: user.email ?? '',
+                    ),
+                  );
+                }
+              },
+              onError: (Object error, StackTrace stackTrace) {
+                if (!controller.isClosed) {
+                  controller.addError(error, stackTrace);
+                }
+              },
+            );
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!controller.isClosed) {
+              controller.addError(error, stackTrace);
+            }
+          },
+        );
+      },
+      onCancel: () async {
+        await profileSub?.cancel();
+        await authSub?.cancel();
+      },
+    );
+
+    return controller.stream;
   }
 
   @override

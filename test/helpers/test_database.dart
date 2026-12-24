@@ -8,5 +8,12 @@ LocalDatabase testLocalDatabase() {
   return LocalDatabase.forTesting(factory: databaseFactoryFfi);
 }
 
+/// Same, for `testWidgets`: the default factory answers from another isolate,
+/// which never completes under the fake clock and hangs the test.
+LocalDatabase testWidgetLocalDatabase() {
+  sqfliteFfiInit();
+  return LocalDatabase.forTesting(factory: databaseFactoryFfiNoIsolate);
+}
+
 /// Returns a fresh [FakeFirebaseFirestore] instance for offline tests.
 FakeFirebaseFirestore fakeFirestore() => FakeFirebaseFirestore();

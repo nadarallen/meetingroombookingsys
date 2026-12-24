@@ -43,5 +43,13 @@ class AuthRemoteDataSource {
     return doc.data();
   }
 
+  Stream<Map<String, dynamic>?> watchUserProfile(String uid) {
+    return _firestore
+        .collection(FirebasePaths.users)
+        .doc(uid)
+        .snapshots()
+        .map((doc) => doc.data());
+  }
+
   String? currentUserId() => _auth.currentUser?.uid;
 }

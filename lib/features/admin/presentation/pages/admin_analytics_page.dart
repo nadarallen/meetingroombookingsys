@@ -1,14 +1,50 @@
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
+import '../../../../core/database/models/app_settings.dart';
+import '../../../../core/database/models/app_user.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
-import '../../../../core/database/models/app_user.dart';
 
 class AdminAnalyticsPage extends StatefulWidget {
   const AdminAnalyticsPage({super.key});
+
+  /// Builds an RFC 4180 CSV summary of analytics metrics for export.
+  static String buildCsv({
+    required String period,
+    required int totalBookings,
+    required double overallUtilizationPercent,
+    required double noShowRatePercent,
+    required Map<String, double> roomUtilization,
+  }) {
+    String escape(String value) {
+      if (value.contains(',') || value.contains('"') || value.contains('\n')) {
+        return '"${value.replaceAll('"', '""')}"';
+      }
+      return value;
+    }
+
+    final buffer = StringBuffer()
+      ..writeln('section,name,value')
+      ..writeln('summary,period,${escape(period)}')
+      ..writeln('summary,total_bookings,$totalBookings')
+      ..writeln(
+        'summary,utilization_percent,${overallUtilizationPercent.toStringAsFixed(1)}',
+      )
+      ..writeln(
+        'summary,no_show_rate_percent,${noShowRatePercent.toStringAsFixed(1)}',
+      );
+    for (final entry in roomUtilization.entries) {
+      buffer.writeln(
+        'room_utilization,${escape(entry.key)},${entry.value.toStringAsFixed(1)}',
+      );
+    }
+    return buffer.toString();
+  }
 
   @override
   State<AdminAnalyticsPage> createState() => _AdminAnalyticsPageState();
@@ -17,9 +53,10 @@ class AdminAnalyticsPage extends StatefulWidget {
 class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
   String _selectedPeriod = '30 days';
   bool _loading = false;
+  String? _error;
   Map<String, dynamic> _analyticsData = {};
 
-  final List<String> _periods = [
+  final List<String> _periods = const [
     '7 days',
     '30 days',
     '3 months',
@@ -34,9 +71,15 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
   }
 
   Future<void> _loadAnalytics() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final localDatabase = context.read<LocalDatabase>();
+      final syncManager = context.read<DatabaseSyncManager?>();
+      final settings = syncManager?.appSettings ?? AppSettings.defaults();
+
       final now = DateTime.now();
       final startDate = _getStartDate(now, _selectedPeriod);
 
@@ -44,23 +87,29 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
       final rooms = await localDatabase.getRooms();
       final users = await localDatabase.getUsers();
 
-      // Filter bookings by period
       final filteredBookings = bookings
           .where((b) =>
               b.startTime.isAfter(startDate) && b.startTime.isBefore(now))
           .toList();
 
+      if (!mounted) return;
       setState(() {
-        _analyticsData = _calculateAnalytics(filteredBookings, rooms, users);
-      });
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading analytics: $e')),
+        _analyticsData = _calculateAnalytics(
+          filteredBookings,
+          rooms,
+          users,
+          settings: settings,
+          daysInPeriod: now.difference(startDate).inDays.clamp(1, 366),
         );
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Unable to load analytics.');
       }
     } finally {
-      setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -84,9 +133,20 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
   Map<String, dynamic> _calculateAnalytics(
     List<Booking> bookings,
     List<Room> rooms,
-    List<AppUser> users,
-  ) {
-    // Booking trends (daily data for line chart)
+    List<AppUser> users, {
+    required AppSettings settings,
+    required int daysInPeriod,
+  }) {
+    final openHoursPerDay =
+        (settings.businessEndHour - settings.businessStartHour).clamp(1, 24);
+    final openMinutesInPeriod = daysInPeriod * openHoursPerDay * 60.0;
+
+    final utilizedStatuses = bookings
+        .where((b) =>
+            b.status == BookingStatus.confirmed ||
+            b.status == BookingStatus.completed)
+        .toList();
+
     final bookingTrends = <String, int>{};
     for (final booking in bookings) {
       final dateKey =
@@ -94,121 +154,187 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
       bookingTrends[dateKey] = (bookingTrends[dateKey] ?? 0) + 1;
     }
 
-    // Room utilization
+    // Room utilization: booked minutes over open hours.
     final roomUtilization = <String, double>{};
+    var totalBookedMinutes = 0.0;
     for (final room in rooms) {
-      final roomBookings = bookings.where((b) => b.roomId == room.id).length;
-      final daysInPeriod = _getStartDate(DateTime.now(), _selectedPeriod)
-          .difference(DateTime.now())
-          .inDays
-          .abs();
-      roomUtilization[room.name] =
-          daysInPeriod > 0 ? (roomBookings / daysInPeriod * 100) : 0;
+      final roomMinutes = utilizedStatuses
+          .where((b) => b.roomId == room.id)
+          .fold<int>(
+              0, (sum, b) => sum + b.endTime.difference(b.startTime).inMinutes);
+      totalBookedMinutes += roomMinutes;
+      final pct = openMinutesInPeriod > 0
+          ? (roomMinutes / openMinutesInPeriod * 100).clamp(0.0, 100.0)
+          : 0.0;
+      roomUtilization[room.name] = pct;
     }
 
-    // Peak hours heatmap (24-hour grid)
-    final peakHours = List.generate(24, (hour) => 0);
-    for (final booking in bookings) {
+    final activeRoomCount = rooms.where((r) => r.isActive).length;
+    final totalOpenMinutes = activeRoomCount * openMinutesInPeriod;
+    final overallUtilization = totalOpenMinutes > 0
+        ? (totalBookedMinutes / totalOpenMinutes * 100).clamp(0.0, 100.0)
+        : 0.0;
+
+    // No-show rate among concluded/active attendance-tracked bookings.
+    final noShowCount =
+        bookings.where((b) => b.status == BookingStatus.noShow).length;
+    final attendanceDenominator = bookings
+        .where((b) =>
+            b.status == BookingStatus.noShow ||
+            b.status == BookingStatus.completed ||
+            b.status == BookingStatus.confirmed)
+        .length;
+    final noShowRate = attendanceDenominator > 0
+        ? (noShowCount / attendanceDenominator * 100).clamp(0.0, 100.0)
+        : 0.0;
+
+    final peakHours = List.generate(24, (_) => 0);
+    for (final booking in utilizedStatuses) {
       peakHours[booking.startTime.hour]++;
     }
 
-    // Department distribution
+    final usersById = {for (final u in users) u.id: u};
+    final roomsById = {for (final r in rooms) r.id: r};
+
     final departmentUsage = <String, int>{};
+    final roomBookingCounts = <String, int>{};
+    final userBookingCounts = <String, int>{};
+
     for (final booking in bookings) {
-      final user = users.firstWhere((u) => u.id == booking.userId,
-          orElse: () => AppUser(id: '', email: ''));
-      final dept = user.department ?? 'Unknown';
+      final user = usersById[booking.userId];
+      final dept = (user?.department != null && user!.department!.isNotEmpty)
+          ? user.department!
+          : 'Unknown';
       departmentUsage[dept] = (departmentUsage[dept] ?? 0) + 1;
+      roomBookingCounts[booking.roomId] =
+          (roomBookingCounts[booking.roomId] ?? 0) + 1;
+      userBookingCounts[booking.userId] =
+          (userBookingCounts[booking.userId] ?? 0) + 1;
     }
 
-    // Top rooms and users
-    final roomBookings = <String, int>{};
-    final userBookings = <String, int>{};
-
-    for (final booking in bookings) {
-      roomBookings[booking.roomId] = (roomBookings[booking.roomId] ?? 0) + 1;
-      userBookings[booking.userId] = (userBookings[booking.userId] ?? 0) + 1;
-    }
-
-    final topRooms = roomBookings.entries
-        .map((e) => {'roomId': e.key, 'count': e.value})
+    final topRooms = roomBookingCounts.entries
+        .map((e) => {
+              'name': roomsById[e.key]?.name ?? e.key,
+              'count': e.value,
+            })
         .toList()
       ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
 
-    final topUsers = userBookings.entries
-        .map((e) => {'userId': e.key, 'count': e.value})
-        .toList()
+    final topUsers = userBookingCounts.entries.map((e) {
+      final user = usersById[e.key];
+      final name = (user?.displayName?.isNotEmpty == true)
+          ? user!.displayName!
+          : (user?.email ?? e.key);
+      return {'name': name, 'count': e.value};
+    }).toList()
       ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
 
     return {
       'bookingTrends': bookingTrends,
       'roomUtilization': roomUtilization,
+      'overallUtilization': overallUtilization,
+      'noShowRate': noShowRate,
       'peakHours': peakHours,
       'departmentUsage': departmentUsage,
       'topRooms': topRooms.take(5).toList(),
       'topUsers': topUsers.take(5).toList(),
       'totalBookings': bookings.length,
-      'totalRooms': rooms.length,
-      'totalUsers': users.length,
+      'totalRooms': activeRoomCount,
+      'totalUsers': users.where((u) => u.isActive).length,
     };
+  }
+
+  Future<void> _exportCsv() async {
+    final csv = AdminAnalyticsPage.buildCsv(
+      period: _selectedPeriod,
+      totalBookings: (_analyticsData['totalBookings'] as int?) ?? 0,
+      overallUtilizationPercent:
+          (_analyticsData['overallUtilization'] as double?) ?? 0.0,
+      noShowRatePercent: (_analyticsData['noShowRate'] as double?) ?? 0.0,
+      roomUtilization:
+          (_analyticsData['roomUtilization'] as Map<String, double>?) ??
+              const {},
+    );
+    await Clipboard.setData(ClipboardData(text: csv));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Analytics CSV copied to clipboard.')),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Column(
-        children: [
-          _buildPeriodSelector(),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildSummaryCards(),
-                        const SizedBox(height: 24),
-                        _buildBookingTrendsChart(),
-                        const SizedBox(height: 24),
-                        _buildRoomUtilizationChart(),
-                        const SizedBox(height: 24),
-                        _buildPeakHoursHeatmap(),
-                        const SizedBox(height: 24),
-                        _buildDepartmentDistributionChart(),
-                        const SizedBox(height: 24),
-                        _buildTopRoomsTable(),
-                        const SizedBox(height: 24),
-                        _buildTopUsersTable(),
-                      ],
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      children: [
+        _buildPeriodSelector(colorScheme),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.error_outline,
+                                size: 48, color: colorScheme.error),
+                            const SizedBox(height: 12),
+                            Text(_error!, textAlign: TextAlign.center),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _loadAnalytics,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildSummaryCards(colorScheme),
+                          const SizedBox(height: 24),
+                          _buildBookingTrendsChart(colorScheme),
+                          const SizedBox(height: 24),
+                          _buildRoomUtilizationChart(colorScheme),
+                          const SizedBox(height: 24),
+                          _buildPeakHoursHeatmap(colorScheme),
+                          const SizedBox(height: 24),
+                          _buildDepartmentDistributionChart(colorScheme),
+                          const SizedBox(height: 24),
+                          _buildTopRoomsTable(colorScheme),
+                          const SizedBox(height: 24),
+                          _buildTopUsersTable(colorScheme),
+                        ],
+                      ),
                     ),
-                  ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildPeriodSelector() {
+  Widget _buildPeriodSelector(ColorScheme colorScheme) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: colorScheme.surfaceContainerLow,
+        border: Border(
+          bottom: BorderSide(color: colorScheme.outlineVariant),
+        ),
       ),
       child: Row(
         children: [
           const Text('Period:', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
             child: DropdownButtonFormField<String>(
-              value: _selectedPeriod,
+              initialValue: _selectedPeriod,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 contentPadding:
@@ -221,50 +347,91 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
                       ))
                   .toList(),
               onChanged: (value) {
-                setState(() => _selectedPeriod = value!);
+                if (value == null) return;
+                setState(() => _selectedPeriod = value);
                 _loadAnalytics();
               },
             ),
+          ),
+          const SizedBox(width: 12),
+          OutlinedButton.icon(
+            onPressed: _loading ? null : _exportCsv,
+            icon: const Icon(Icons.download_outlined),
+            label: const Text('Export CSV'),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSummaryCards() {
-    return Row(
-      children: [
-        Expanded(
-          child: _SummaryCard(
-            title: 'Total Bookings',
-            value: '${_analyticsData['totalBookings'] ?? 0}',
-            icon: Icons.event_note,
-            color: Colors.blue,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _SummaryCard(
-            title: 'Active Rooms',
-            value: '${_analyticsData['totalRooms'] ?? 0}',
-            icon: Icons.meeting_room,
-            color: Colors.green,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _SummaryCard(
-            title: 'Active Users',
-            value: '${_analyticsData['totalUsers'] ?? 0}',
-            icon: Icons.people,
-            color: Colors.orange,
-          ),
-        ),
-      ],
+  Widget _buildSummaryCards(ColorScheme colorScheme) {
+    final utilization =
+        ((_analyticsData['overallUtilization'] as double?) ?? 0.0)
+            .toStringAsFixed(1);
+    final noShowRate =
+        ((_analyticsData['noShowRate'] as double?) ?? 0.0).toStringAsFixed(1);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final itemWidth = constraints.maxWidth >= 560
+            ? (constraints.maxWidth - 24) / 3
+            : (constraints.maxWidth - 12) / 2;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: itemWidth,
+              child: _SummaryCard(
+                title: 'Total Bookings',
+                value: '${_analyticsData['totalBookings'] ?? 0}',
+                icon: Icons.event_note,
+                color: colorScheme.primary,
+              ),
+            ),
+            SizedBox(
+              width: itemWidth,
+              child: _SummaryCard(
+                title: 'Utilization',
+                value: '$utilization%',
+                icon: Icons.pie_chart_outline,
+                color: colorScheme.tertiary,
+              ),
+            ),
+            SizedBox(
+              width: itemWidth,
+              child: _SummaryCard(
+                title: 'No-Show Rate',
+                value: '$noShowRate%',
+                icon: Icons.person_off_outlined,
+                color: colorScheme.error,
+              ),
+            ),
+            SizedBox(
+              width: itemWidth,
+              child: _SummaryCard(
+                title: 'Active Rooms',
+                value: '${_analyticsData['totalRooms'] ?? 0}',
+                icon: Icons.meeting_room,
+                color: colorScheme.secondary,
+              ),
+            ),
+            SizedBox(
+              width: itemWidth,
+              child: _SummaryCard(
+                title: 'Active Users',
+                value: '${_analyticsData['totalUsers'] ?? 0}',
+                icon: Icons.people,
+                color: colorScheme.primary,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildBookingTrendsChart() {
+  Widget _buildBookingTrendsChart(ColorScheme colorScheme) {
     final trends = _analyticsData['bookingTrends'] as Map<String, int>? ?? {};
     if (trends.isEmpty) {
       return const _EmptyChart('No booking data available');
@@ -273,9 +440,8 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     final spots = trends.entries.map((e) {
       final date = DateTime.parse(e.key);
       return FlSpot(date.millisecondsSinceEpoch.toDouble(), e.value.toDouble());
-    }).toList();
-
-    spots.sort((a, b) => a.x.compareTo(b.x));
+    }).toList()
+      ..sort((a, b) => a.x.compareTo(b.x));
 
     return _ChartCard(
       title: 'Booking Trends',
@@ -283,7 +449,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
         LineChartData(
           gridData: const FlGridData(show: true),
           titlesData: FlTitlesData(
-            leftTitles: AxisTitles(
+            leftTitles: const AxisTitles(
               sideTitles: SideTitles(showTitles: true),
             ),
             bottomTitles: AxisTitles(
@@ -306,7 +472,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
             LineChartBarData(
               spots: spots,
               isCurved: true,
-              color: Colors.blue,
+              color: colorScheme.primary,
               barWidth: 3,
               dotData: const FlDotData(show: false),
             ),
@@ -316,7 +482,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     );
   }
 
-  Widget _buildRoomUtilizationChart() {
+  Widget _buildRoomUtilizationChart(ColorScheme colorScheme) {
     final utilization =
         _analyticsData['roomUtilization'] as Map<String, double>? ?? {};
     if (utilization.isEmpty) {
@@ -327,7 +493,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return _ChartCard(
-      title: 'Room Utilization',
+      title: 'Room Utilization (Booked Minutes / Open Hours)',
       child: BarChart(
         BarChartData(
           alignment: BarChartAlignment.spaceAround,
@@ -369,7 +535,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
               barRods: [
                 BarChartRodData(
                   toY: e.value.value,
-                  color: Colors.green,
+                  color: colorScheme.primary,
                   width: 20,
                 ),
               ],
@@ -380,14 +546,16 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     );
   }
 
-  Widget _buildPeakHoursHeatmap() {
+  Widget _buildPeakHoursHeatmap(ColorScheme colorScheme) {
     final peakHours = _analyticsData['peakHours'] as List<int>? ?? [];
     if (peakHours.isEmpty) {
       return const _EmptyChart('No peak hours data available');
     }
 
-    final maxBookings =
-        peakHours.isNotEmpty ? peakHours.reduce((a, b) => a > b ? a : b) : 1;
+    final maxBookings = peakHours.reduce((a, b) => a > b ? a : b);
+    if (maxBookings == 0) {
+      return const _EmptyChart('No peak hours data available');
+    }
 
     return _ChartCard(
       title: 'Peak Booking Hours',
@@ -401,8 +569,11 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
         itemCount: 24,
         itemBuilder: (context, index) {
           final intensity = peakHours[index] / maxBookings;
-          final color =
-              Color.lerp(Colors.green[100], Colors.red[600], intensity);
+          final color = Color.lerp(
+            colorScheme.surfaceContainerHighest,
+            colorScheme.primary,
+            intensity,
+          );
           return Container(
             margin: const EdgeInsets.all(2),
             decoration: BoxDecoration(
@@ -415,7 +586,9 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: intensity > 0.5 ? Colors.white : Colors.black,
+                  color: intensity > 0.5
+                      ? colorScheme.onPrimary
+                      : colorScheme.onSurface,
                 ),
               ),
             ),
@@ -425,7 +598,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     );
   }
 
-  Widget _buildDepartmentDistributionChart() {
+  Widget _buildDepartmentDistributionChart(ColorScheme colorScheme) {
     final departmentUsage =
         _analyticsData['departmentUsage'] as Map<String, int>? ?? {};
     if (departmentUsage.isEmpty) {
@@ -433,24 +606,25 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     }
 
     final total = departmentUsage.values.fold(0, (a, b) => a + b);
-    final colors = [
-      Colors.blue,
-      Colors.green,
-      Colors.orange,
-      Colors.purple,
-      Colors.red
+    final palette = [
+      colorScheme.primary,
+      colorScheme.secondary,
+      colorScheme.tertiary,
+      colorScheme.primaryContainer,
+      colorScheme.error,
     ];
+    final keys = departmentUsage.keys.toList();
 
     return _ChartCard(
       title: 'Department Usage Distribution',
       child: PieChart(
         PieChartData(
           sections: departmentUsage.entries.map((e) {
-            final index = departmentUsage.keys.toList().indexOf(e.key);
+            final index = keys.indexOf(e.key);
             return PieChartSectionData(
               value: e.value.toDouble(),
               title: '${e.key}\n${(e.value / total * 100).toStringAsFixed(1)}%',
-              color: colors[index % colors.length],
+              color: palette[index % palette.length],
               radius: 80,
               titleStyle: const TextStyle(fontSize: 10),
             );
@@ -460,7 +634,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     );
   }
 
-  Widget _buildTopRoomsTable() {
+  Widget _buildTopRoomsTable(ColorScheme colorScheme) {
     final topRooms =
         _analyticsData['topRooms'] as List<Map<String, dynamic>>? ?? [];
     if (topRooms.isEmpty) {
@@ -470,13 +644,17 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     return _ChartCard(
       title: 'Top 5 Most Booked Rooms',
       child: Column(
-        children: topRooms.map((room) {
+        children: topRooms.asMap().entries.map((entry) {
+          final room = entry.value;
           return ListTile(
             leading: CircleAvatar(
-              backgroundColor: Colors.blue,
-              child: Text('${topRooms.indexOf(room) + 1}'),
+              backgroundColor: colorScheme.primaryContainer,
+              child: Text(
+                '${entry.key + 1}',
+                style: TextStyle(color: colorScheme.onPrimaryContainer),
+              ),
             ),
-            title: Text('Room ${room['roomId']}'),
+            title: Text(room['name'] as String),
             trailing: Text('${room['count']} bookings'),
           );
         }).toList(),
@@ -484,7 +662,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     );
   }
 
-  Widget _buildTopUsersTable() {
+  Widget _buildTopUsersTable(ColorScheme colorScheme) {
     final topUsers =
         _analyticsData['topUsers'] as List<Map<String, dynamic>>? ?? [];
     if (topUsers.isEmpty) {
@@ -494,13 +672,17 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     return _ChartCard(
       title: 'Top 5 Most Active Users',
       child: Column(
-        children: topUsers.map((user) {
+        children: topUsers.asMap().entries.map((entry) {
+          final user = entry.value;
           return ListTile(
             leading: CircleAvatar(
-              backgroundColor: Colors.green,
-              child: Text('${topUsers.indexOf(user) + 1}'),
+              backgroundColor: colorScheme.secondaryContainer,
+              child: Text(
+                '${entry.key + 1}',
+                style: TextStyle(color: colorScheme.onSecondaryContainer),
+              ),
             ),
-            title: Text('User ${user['userId']}'),
+            title: Text(user['name'] as String),
             trailing: Text('${user['count']} bookings'),
           );
         }).toList(),
@@ -524,20 +706,28 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            Icon(icon, size: 32, color: color),
+            Icon(icon, size: 28, color: color),
             const SizedBox(height: 8),
             Text(
               value,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              style: Theme.of(context)
+                  .textTheme
+                  .headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
             ),
+            const SizedBox(height: 4),
             Text(
               title,
-              style: TextStyle(color: Colors.grey[600]),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: colorScheme.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
           ],
@@ -566,7 +756,10 @@ class _ChartCard extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
             SizedBox(height: 200, child: child),
@@ -584,6 +777,7 @@ class _EmptyChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -591,11 +785,12 @@ class _EmptyChart extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.bar_chart, size: 48, color: Colors.grey[400]),
+              Icon(Icons.bar_chart,
+                  size: 48, color: colorScheme.onSurfaceVariant),
               const SizedBox(height: 16),
               Text(
                 message,
-                style: TextStyle(color: Colors.grey[600]),
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
                 textAlign: TextAlign.center,
               ),
             ],

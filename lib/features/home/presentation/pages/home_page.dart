@@ -236,6 +236,15 @@ class _HomePageState extends State<HomePage> {
             color: Colors.purple,
             onTap: () => context.go('/admin/analytics'),
           ),
+          const SizedBox(height: 12),
+          _buildActionCard(
+            context: context,
+            icon: Icons.settings,
+            title: 'System Settings',
+            subtitle: 'Configure booking rules and app settings',
+            color: Colors.orange,
+            onTap: () => context.go('/admin/settings'),
+          ),
         ],
       ),
     );

@@ -89,7 +89,8 @@ void main() {
       expect(find.text('Welcome, Asha Example'), findsOneWidget);
     });
 
-    testWidgets('non-admin redirected from /admin', (tester) async {
+    testWidgets('non-admin redirected from /admin and all /admin/* subroutes',
+        (tester) async {
       final router = AppRouter(authViewModel).router;
       addTearDown(router.dispose);
 
@@ -108,12 +109,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(HomePage), findsOneWidget);
 
-      router.go('/admin');
-      await tester.pumpAndSettle();
-      expect(find.byType(HomePage), findsOneWidget);
-      expect(find.byType(AdminDashboardPage), findsNothing);
-
-      for (final path in ['/admin/users', '/admin/analytics']) {
+      for (final path in [
+        '/admin',
+        '/admin/users',
+        '/admin/analytics',
+        '/admin/settings',
+      ]) {
         router.go(path);
         await tester.pumpAndSettle();
         expect(find.byType(HomePage), findsOneWidget);
@@ -123,7 +124,8 @@ void main() {
       }
     });
 
-    testWidgets('admin can open /admin', (tester) async {
+    testWidgets('admin deep links open the matching dashboard tab',
+        (tester) async {
       final router = AppRouter(authViewModel).router;
       addTearDown(router.dispose);
 
@@ -140,20 +142,65 @@ void main() {
 
       repo.emitUser(aUser(role: 'admin'));
       await tester.pumpAndSettle();
-      expect(find.byType(HomePage), findsOneWidget);
 
       router.go('/admin');
       await tester.pumpAndSettle();
       expect(find.byType(AdminDashboardPage), findsOneWidget);
-      expect(find.text('Admin Dashboard'), findsOneWidget);
+      expect(find.text('System Overview'), findsOneWidget);
+
+      router.go('/admin/users');
+      await tester.pumpAndSettle();
+      expect(find.byType(AdminDashboardPage), findsOneWidget);
+      expect(find.byType(UserManagementPage), findsOneWidget);
+
+      router.go('/admin/analytics');
+      await tester.pumpAndSettle();
+      expect(find.byType(AdminDashboardPage), findsOneWidget);
+      expect(find.byType(AdminAnalyticsPage), findsOneWidget);
+
+      router.go('/admin/settings');
+      await tester.pumpAndSettle();
+      expect(find.byType(AdminDashboardPage), findsOneWidget);
+      expect(find.text('Booking Policy (settings/app)'), findsOneWidget);
     });
 
-    for (final (tile, page) in [
-      ('Dashboard', AdminDashboardPage),
-      ('User Management', UserManagementPage),
-      ('Analytics', AdminAnalyticsPage),
+    testWidgets('live role demotion redirects admin out of /admin',
+        (tester) async {
+      final router = AppRouter(authViewModel).router;
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
+            ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
+            Provider<LocalDatabase>.value(value: localDb),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+
+      repo.emitUser(aUser(role: 'admin'));
+      await tester.pumpAndSettle();
+
+      router.go('/admin/settings');
+      await tester.pumpAndSettle();
+      expect(find.byType(AdminDashboardPage), findsOneWidget);
+
+      repo.emitUser(aUser(role: 'member'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(AdminDashboardPage), findsNothing);
+    });
+
+    for (final (tile, expectedMarker) in [
+      ('Dashboard', 'System Overview'),
+      ('User Management', 'No users found'),
+      ('Analytics', 'Export CSV'),
+      ('System Settings', 'Booking Policy (settings/app)'),
     ]) {
-      testWidgets('admin home tile "$tile" opens its page', (tester) async {
+      testWidgets('admin home tile "$tile" opens its dashboard tab',
+          (tester) async {
         final router = AppRouter(authViewModel).router;
         addTearDown(router.dispose);
 
@@ -175,14 +222,14 @@ void main() {
         await tester.pumpAndSettle();
         await tester.drag(find.byType(PageView), const Offset(-800, 0));
         await tester.pumpAndSettle();
-        expect(find.text('System Settings'), findsNothing);
 
         await tester.ensureVisible(find.text(tile));
         await tester.pumpAndSettle();
         await tester.tap(find.text(tile));
         await tester.pumpAndSettle();
 
-        expect(find.byType(page), findsOneWidget);
+        expect(find.byType(AdminDashboardPage), findsOneWidget);
+        expect(find.text(expectedMarker), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }

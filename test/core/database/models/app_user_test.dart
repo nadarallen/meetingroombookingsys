@@ -91,4 +91,16 @@ void main() {
     expect(user.createdAt.toUtc(), created);
     expect(user.updatedAt.toUtc(), created);
   });
+
+  test('fromCloudMap reads fullName and active fallback fields', () {
+    final user = AppUser.fromCloudMap('u-full', {
+      'email': 'asha@example.com',
+      'fullName': 'Asha Fullname',
+      'role': 'admin',
+      'active': false,
+    });
+    expect(user.displayName, 'Asha Fullname');
+    expect(user.isActive, isFalse);
+    expect(user.role, 'admin');
+  });
 }
