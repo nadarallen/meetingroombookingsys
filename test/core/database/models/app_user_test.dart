@@ -103,4 +103,10 @@ void main() {
     expect(user.isActive, isFalse);
     expect(user.role, 'admin');
   });
+
+  test('toCloudMap writes the role and no isAdmin flag', () {
+    final map = AppUser.fromCloudMap('u-a', {'role': 'admin'}).toCloudMap();
+    expect(map['role'], 'admin');
+    expect(map.containsKey('isAdmin'), isFalse);
+  });
 }

@@ -94,7 +94,6 @@ class AppUser {
       'createdAt': createdAt.toUtc(),
       'updatedAt': updatedAt.toUtc(),
       'isActive': isActive,
-      'isAdmin': isAdmin,
     };
   }
 

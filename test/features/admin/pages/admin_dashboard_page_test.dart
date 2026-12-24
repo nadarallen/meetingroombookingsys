@@ -370,6 +370,56 @@ void main() {
     expect(updated?.status, BookingStatus.confirmed);
   });
 
+  testWidgets('bookings tab rejects a pending booking and cancels another',
+      (tester) async {
+    createFixtures();
+    await syncManager.updateAppSettings(
+      const AppSettings(confirmationMode: ConfirmationMode.approval),
+    );
+    await localDb.upsertBookings([
+      aBooking(id: 'b-reject', status: BookingStatus.pending),
+      aBooking(
+        id: 'b-cancel',
+        status: BookingStatus.confirmed,
+        startTime: DateTime.utc(2026, 6, 14, 9, 0),
+        endTime: DateTime.utc(2026, 6, 14, 10, 0),
+      ),
+    ]);
+
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(initialTab: AdminDashboardPage.bookingsTab),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Reject'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reject'));
+    await tester.pumpAndSettle();
+    expect(
+      (await localDb.getBookingById('b-reject'))?.status,
+      BookingStatus.rejected,
+    );
+
+    ScaffoldMessenger.of(tester.element(find.byType(TabBarView)))
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Cancel Booking'));
+    await tester.pumpAndSettle();
+    expect(
+      (await localDb.getBookingById('b-cancel'))?.status,
+      BookingStatus.cancelled,
+    );
+  });
+
   testWidgets(
       'analytics tab computes utilization, no-show rate, and copies CSV',
       (tester) async {

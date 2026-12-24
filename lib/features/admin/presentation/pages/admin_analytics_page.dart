@@ -162,7 +162,8 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
           .where((b) => b.roomId == room.id)
           .fold<int>(
               0, (sum, b) => sum + b.endTime.difference(b.startTime).inMinutes);
-      totalBookedMinutes += roomMinutes;
+      // The overall figure's open time covers active rooms only.
+      if (room.isActive) totalBookedMinutes += roomMinutes;
       final pct = openMinutesInPeriod > 0
           ? (roomMinutes / openMinutesInPeriod * 100).clamp(0.0, 100.0)
           : 0.0;
@@ -190,7 +191,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
 
     final peakHours = List.generate(24, (_) => 0);
     for (final booking in utilizedStatuses) {
-      peakHours[booking.startTime.hour]++;
+      peakHours[booking.startTime.toLocal().hour]++;
     }
 
     final usersById = {for (final u in users) u.id: u};

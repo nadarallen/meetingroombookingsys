@@ -431,7 +431,7 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Tests: each mode's transitions; lock release on cancel and move; recommendations appear after a confirmed past booking.
 - Acceptance: `A-TEST` + `A-COV` + `A-RULES`.
 
-### [ ] M6-04 Admin routes, roles and settings
+### [x] M6-04 Admin routes, roles and settings
 - Files (owned): `lib/core/routing/app_router.dart`, `lib/features/admin/**`, `lib/features/home/**` (admin entry only), related tests.
 - Behaviour: `/admin/users`, `/admin/analytics` and `/admin/settings` open the matching dashboard tab, and every `/admin/*` route is guarded. The role toggle writes `role` with a confirm dialog; no self-demotion and no removing the last admin; role changes apply live (listen to the user document). Users tab: names from `fullName`, search, refresh, role and active toggles, booking and no-show counts; Deactivate is enforced (M6-01). Settings tab edits `settings/app`, with debug tools moved here. Bookings tab: all bookings with filters, admin cancel and approve/reject (approval mode), and failed-sync rows. Analytics: utilisation (booked minutes over open hours), peak hours, no-show rate, CSV export. Broadcast is reachable and labelled "Simulated: no notification is sent". Remove "Pending Approvals: 0" unless approval mode is on. Remove "Make Admin" (`isAdmin`).
 - Tests: deep link per tab; non-admin redirect; role toggle writes `role`; last-admin guard; settings round trip; Broadcast label.
