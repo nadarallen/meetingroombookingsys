@@ -370,6 +370,46 @@ describe('Firestore Security Rules', () => {
     });
   });
 
+  describe('admin own user document', () => {
+    function adminOwnDoc() {
+      return testEnv.authenticatedContext(ADMIN_UID).firestore()
+        .collection('users').doc(ADMIN_UID);
+    }
+
+    it('admin cannot change or remove own role', async () => {
+      await assertFails(adminOwnDoc().update({ role: 'member' }));
+      await assertFails(adminOwnDoc().set({ fullName: 'Admin Example' }));
+    });
+
+    it('admin cannot change own active state', async () => {
+      await assertFails(adminOwnDoc().update({ active: false }));
+      await assertFails(adminOwnDoc().update({ isActive: false }));
+    });
+
+    it('admin can still edit own profile', async () => {
+      await assertSucceeds(
+        adminOwnDoc().update({ fullName: 'Admin Renamed', department: 'Ops' }),
+      );
+    });
+
+    it("admin can change another user's role and active state", async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const other = testEnv.authenticatedContext(ADMIN_UID).firestore()
+        .collection('users').doc(MEMBER_UID);
+      await assertSucceeds(other.update({ role: 'admin' }));
+      await assertSucceeds(other.update({ isActive: false }));
+    });
+
+    it('admin cannot delete own user doc but can delete another', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      await assertFails(adminOwnDoc().delete());
+      await assertSucceeds(
+        testEnv.authenticatedContext(ADMIN_UID).firestore()
+          .collection('users').doc(MEMBER_UID).delete(),
+      );
+    });
+  });
+
   describe('rooms and amenities collections', () => {
     it('member cannot write rooms', async () => {
       await seedMemberDoc(MEMBER_UID);

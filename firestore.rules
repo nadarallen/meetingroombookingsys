@@ -22,6 +22,14 @@ service cloud.firestore {
             && get(userPath).data.get('active', true) != false);
     }
 
+    function keepsOwnAccess() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return after.get('role', '') == before.get('role', '')
+        && after.get('active', true) == before.get('active', true)
+        && after.get('isActive', true) == before.get('isActive', true);
+    }
+
     function isBookingOwner() {
       return isSignedIn() && resource.data.get('userId', '') == request.auth.uid;
     }
@@ -102,7 +110,9 @@ service cloud.firestore {
           'fcmTokenUpdatedAt'
         ]);
 
-      allow update: if isAdmin() || (
+      // An admin may change anyone else, but never their own role or active state.
+      allow update: if (isAdmin()
+          && (request.auth.uid != userId || keepsOwnAccess())) || (
         isSelf(userId)
         && (!('role' in resource.data)
             ? request.resource.data.get('role', null) == 'member'
@@ -118,7 +128,7 @@ service cloud.firestore {
         ])
       );
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && request.auth.uid != userId;
     }
 
     match /rooms/{roomId} {
