@@ -110,7 +110,7 @@ class AppUser {
       createdAt: _fromTimestamp(map['createdAt']),
       updatedAt: _fromTimestamp(map['updatedAt']),
       isActive: (map['isActive'] as bool?) ?? (map['active'] as bool?) ?? true,
-      isAdmin: (map['isAdmin'] as bool?) ?? (role == 'admin'),
+      isAdmin: role == 'admin',
     );
   }
 

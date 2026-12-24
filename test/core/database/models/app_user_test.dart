@@ -109,4 +109,17 @@ void main() {
     expect(map['role'], 'admin');
     expect(map.containsKey('isAdmin'), isFalse);
   });
+
+  test('fromCloudMap ignores a legacy isAdmin flag', () {
+    final member = AppUser.fromCloudMap(
+      'u-legacy',
+      {'role': 'member', 'isAdmin': true},
+    );
+    expect(member.isAdmin, isFalse);
+    final admin = AppUser.fromCloudMap(
+      'u-admin',
+      {'role': 'admin', 'isAdmin': false},
+    );
+    expect(admin.isAdmin, isTrue);
+  });
 }
