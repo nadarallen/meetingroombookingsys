@@ -15,6 +15,7 @@ import '../../features/rooms/presentation/pages/room_map_page.dart';
 import '../../features/chat/presentation/pages/chat_page.dart';
 import '../../features/splash/splash_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard_page.dart';
+import '../../shared/widgets/app_shell.dart';
 import '../database/database_sync_manager.dart';
 import '../database/local_database.dart';
 
@@ -71,76 +72,93 @@ class AppRouter {
         path: '/auth/register',
         builder: (context, state) => const RegisterPage(),
       ),
-      GoRoute(
-        path: '/',
-        builder: (context, state) => const HomePage(),
+      ShellRoute(
+        builder: (context, state, child) =>
+            AppShell(location: state.uri.path, child: child),
         routes: [
           GoRoute(
-            path: 'rooms',
-            builder: (context, state) => const RoomListPage(),
+            path: '/',
+            builder: (context, state) => const HomePage(),
             routes: [
               GoRoute(
-                path: 'map',
-                builder: (context, state) => const RoomMapPage(),
+                path: 'rooms',
+                builder: (context, state) => const RoomListPage(),
+                routes: [
+                  GoRoute(
+                    path: 'map',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const RoomMapPage(),
+                  ),
+                ],
               ),
-            ],
-          ),
-          GoRoute(
-            path: 'bookings',
-            builder: (context, state) => const BookingListPage(),
-            routes: [
               GoRoute(
-                path: 'new',
+                path: 'bookings',
                 builder: (context, state) {
-                  final extra = state.extra;
-                  if (extra is BookingViewModel) {
-                    return ChangeNotifierProvider<BookingViewModel>.value(
-                      value: extra,
-                      child: const NewBookingPage(),
-                    );
-                  }
-                  return ChangeNotifierProvider<BookingViewModel>(
-                    create: (context) => BookingViewModel(
-                      syncManager: context.read<DatabaseSyncManager>(),
-                      localDatabase: context.read<LocalDatabase>(),
-                      currentUserId: () =>
-                          context.read<AuthViewModel>().user?.uid,
-                    )..load(),
-                    child: const NewBookingPage(),
+                  final filter = state.uri.queryParameters['filter'];
+                  return BookingListPage(
+                    key: ValueKey(filter),
+                    filter: filter,
                   );
                 },
+                routes: [
+                  GoRoute(
+                    path: 'new',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) {
+                      final extra = state.extra;
+                      final roomId = state.uri.queryParameters['roomId'];
+                      if (extra is BookingViewModel) {
+                        return ChangeNotifierProvider<BookingViewModel>.value(
+                          value: extra,
+                          child: NewBookingPage(initialRoomId: roomId),
+                        );
+                      }
+                      return ChangeNotifierProvider<BookingViewModel>(
+                        create: (context) => BookingViewModel(
+                          syncManager: context.read<DatabaseSyncManager>(),
+                          localDatabase: context.read<LocalDatabase>(),
+                          currentUserId: () =>
+                              context.read<AuthViewModel>().user?.uid,
+                        )..load(),
+                        child: NewBookingPage(initialRoomId: roomId),
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
-          ),
-          GoRoute(
-            path: 'profile',
-            builder: (context, state) => const ProfilePage(),
-          ),
-          GoRoute(
-            path: 'chat',
-            builder: (context, state) => const ChatPage(),
-          ),
-          GoRoute(
-            path: 'admin',
-            builder: (context, state) => const AdminDashboardPage(),
-            routes: [
               GoRoute(
-                path: 'users',
-                builder: (context, state) => const AdminDashboardPage(
-                  initialTab: AdminDashboardPage.usersTab,
-                ),
+                path: 'profile',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => const ProfilePage(),
               ),
               GoRoute(
-                path: 'analytics',
-                builder: (context, state) => const AdminDashboardPage(
-                  initialTab: AdminDashboardPage.analyticsTab,
-                ),
+                path: 'chat',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => const ChatPage(),
               ),
               GoRoute(
-                path: 'settings',
-                builder: (context, state) => const AdminDashboardPage(
-                  initialTab: AdminDashboardPage.settingsTab,
-                ),
+                path: 'admin',
+                builder: (context, state) => const AdminDashboardPage(),
+                routes: [
+                  GoRoute(
+                    path: 'users',
+                    builder: (context, state) => const AdminDashboardPage(
+                      initialTab: AdminDashboardPage.usersTab,
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'analytics',
+                    builder: (context, state) => const AdminDashboardPage(
+                      initialTab: AdminDashboardPage.analyticsTab,
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'settings',
+                    builder: (context, state) => const AdminDashboardPage(
+                      initialTab: AdminDashboardPage.settingsTab,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

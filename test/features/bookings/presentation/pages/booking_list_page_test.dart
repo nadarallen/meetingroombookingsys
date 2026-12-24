@@ -61,6 +61,9 @@ void main() {
         syncManager: syncManager,
       );
       await tester.pumpAndSettle();
+      // The fixtures are dated in the past, so they are listed under History.
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
 
       final firstTop = tester.getTopLeft(find.text('Morning Standup')).dy;
       final secondTop =

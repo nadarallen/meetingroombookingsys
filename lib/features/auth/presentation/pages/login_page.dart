@@ -50,7 +50,7 @@ class _LoginPageState extends State<LoginPage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24.0),
             child: Form(
               key: _formKey,
@@ -109,8 +109,9 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const Text('No account?'),
                       TextButton(
@@ -121,8 +122,15 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   if (auth.errorMessage != null) ...[
                     const SizedBox(height: 12),
-                    Text(auth.errorMessage!,
-                        style: const TextStyle(color: Colors.red)),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        auth.errorMessage!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
                   ],
                 ],
               ),

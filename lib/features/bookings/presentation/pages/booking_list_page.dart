@@ -5,14 +5,22 @@ import 'package:provider/provider.dart';
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/booking.dart' as db;
+import '../../../../core/theme/app_tokens.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/app_error.dart';
 import '../../../../shared/widgets/app_loading.dart';
+import '../../../../shared/widgets/empty_state.dart';
+import '../../../../shared/widgets/status_badge.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
 import '../viewmodels/booking_view_model.dart';
+import '../widgets/cancel_booking.dart';
 import 'edit_booking_page.dart';
 
 class BookingListPage extends StatelessWidget {
-  const BookingListPage({super.key});
+  const BookingListPage({super.key, this.filter});
+
+  /// `history` opens the History tab; anything else opens Upcoming.
+  final String? filter;
 
   @override
   Widget build(BuildContext context) {
@@ -22,10 +30,20 @@ class BookingListPage extends StatelessWidget {
         localDatabase: context.read<LocalDatabase>(),
         currentUserId: () => context.read<AuthViewModel>().user?.uid,
       )..load(),
-      child: const _BookingListView(),
+      child: DefaultTabController(
+        length: 2,
+        initialIndex: filter == 'history' ? 1 : 0,
+        child: const _BookingListView(),
+      ),
     );
   }
 }
+
+/// A booking that is still open and has not ended.
+bool isUpcoming(db.Booking booking, DateTime now) =>
+    booking.endTime.isAfter(now) &&
+    (booking.status == db.BookingStatus.pending ||
+        booking.status == db.BookingStatus.confirmed);
 
 class _BookingListView extends StatefulWidget {
   const _BookingListView();
@@ -35,10 +53,46 @@ class _BookingListView extends StatefulWidget {
 }
 
 class _BookingListViewState extends State<_BookingListView> {
+  Map<String, String> _roomNames = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRoomNames();
+  }
+
+  Future<void> _loadRoomNames() async {
+    try {
+      final rooms = await context.read<LocalDatabase>().getRooms();
+      if (mounted) {
+        setState(() {
+          _roomNames = {for (final room in rooms) room.id: room.name};
+        });
+      }
+    } catch (_) {
+      // Rows fall back to "Unknown room".
+    }
+  }
+
+  Future<void> _refresh(BookingViewModel vm) async {
+    await Future.wait([vm.refresh(), _loadRoomNames()]);
+  }
+
+  Future<void> _goNew(BuildContext context, BookingViewModel vm) async {
+    await context.push('/bookings/new', extra: vm);
+    if (mounted) await _refresh(vm);
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<BookingViewModel>();
+    final uid = context.watch<AuthViewModel>().user?.uid;
     final error = vm.error;
+    // Only the signed-in user's bookings; the router keeps others signed in.
+    final mine = [
+      for (final booking in vm.bookings)
+        if (uid == null || booking.userId == uid) booking,
+    ];
 
     if (error != null && vm.bookings.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -50,279 +104,194 @@ class _BookingListViewState extends State<_BookingListView> {
       });
     }
 
+    final Widget body;
     if (vm.loading) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Bookings')),
-        body: const AppLoading(message: 'Loading bookings...'),
-      );
-    }
-
-    if (vm.error != null && vm.bookings.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Bookings')),
-        body: AppError(message: vm.error!, onRetry: vm.refresh),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _goNew(context, vm),
-          icon: const Icon(Icons.add),
-          label: const Text('New Booking'),
+      body = const AppLoading(message: 'Loading bookings...');
+    } else if (error != null && vm.bookings.isEmpty) {
+      body = AppError(message: error, onRetry: () => _refresh(vm));
+    } else if (mine.isEmpty) {
+      body = RefreshIndicator(
+        onRefresh: () => _refresh(vm),
+        child: EmptyState(
+          icon: Icons.event_note_outlined,
+          title: 'No bookings yet.',
+          body: 'Book a room and it will show up here.',
+          action: ElevatedButton.icon(
+            onPressed: () => _goNew(context, vm),
+            icon: const Icon(Icons.add),
+            label: const Text('New booking'),
+          ),
         ),
+      );
+    } else {
+      final now = DateTime.now();
+      body = TabBarView(
+        children: [
+          _tab(vm, mine.where((b) => isUpcoming(b, now)).toList(),
+              'No upcoming bookings'),
+          _tab(vm, mine.where((b) => !isUpcoming(b, now)).toList(),
+              'No past bookings'),
+        ],
       );
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Bookings')),
-      body: vm.bookings.isEmpty
-          ? const Center(child: Text('No bookings yet.'))
-          : ListView.separated(
-              itemCount: vm.bookings.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final booking = vm.bookings[index];
-                return _BookingTile(booking: booking);
-              },
-            ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _goNew(context, vm),
-        icon: const Icon(Icons.add),
-        label: const Text('New Booking'),
+      appBar: AppBar(
+        title: const Text('My bookings'),
+        bottom: const TabBar(
+          tabs: [Tab(text: 'Upcoming'), Tab(text: 'History')],
+        ),
       ),
+      body: body,
+      floatingActionButton: vm.loading || mine.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _goNew(context, vm),
+              icon: const Icon(Icons.add),
+              label: const Text('New booking'),
+            ),
     );
   }
 
-  Future<void> _goNew(BuildContext context, BookingViewModel vm) async {
-    await context.push('/bookings/new', extra: vm);
-    if (context.mounted) {
-      await vm.refresh();
-    }
+  Widget _tab(
+    BookingViewModel vm,
+    List<db.Booking> bookings,
+    String emptyTitle,
+  ) {
+    return RefreshIndicator(
+      onRefresh: () => _refresh(vm),
+      child: bookings.isEmpty
+          ? EmptyState(icon: Icons.event_available, title: emptyTitle)
+          : ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              // Room below the last row for the floating button.
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                96,
+              ),
+              itemCount: bookings.length,
+              itemBuilder: (context, index) => _BookingCard(
+                booking: bookings[index],
+                roomName: _roomNames[bookings[index].roomId] ?? 'Unknown room',
+                onChanged: _loadRoomNames,
+              ),
+            ),
+    );
   }
 }
 
-class _BookingTile extends StatelessWidget {
-  const _BookingTile({required this.booking});
+class _BookingCard extends StatelessWidget {
+  const _BookingCard({
+    required this.booking,
+    required this.roomName,
+    required this.onChanged,
+  });
 
   final db.Booking booking;
+  final String roomName;
+  final Future<void> Function() onChanged;
+
+  Future<void> _open(BuildContext context) async {
+    final vm = context.read<BookingViewModel>();
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider<BookingViewModel>.value(
+          value: vm,
+          child: EditBookingPage(booking: booking),
+        ),
+      ),
+    );
+    await vm.refresh();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final status = booking.syncStatus == db.SyncStatus.synced
-        ? booking.status.name
-        : booking.syncStatus.replaceAll('_', ' ');
-    final timeRange =
-        '${_formatDate(booking.startTime)} - ${_formatTime(booking.endTime)}';
-    final duration = _formatDuration(booking.startTime, booking.endTime);
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final notes = booking.notes;
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: _getStatusColor(booking.status),
-          child: Icon(
-            _getStatusIcon(booking.status),
-            color: Colors.white,
-            size: 20,
-          ),
-        ),
-        title: Text(
-          booking.title ?? 'Untitled Booking',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              timeRange,
-              style: const TextStyle(fontSize: 14),
-            ),
-            const SizedBox(height: 2),
-            Row(
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color:
-                        _getStatusColor(booking.status).withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    status.toUpperCase(),
-                    style: TextStyle(
-                      color: _getStatusColor(booking.status),
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(context),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          formatRange(
+                              context, booking.startTime, booking.endTime),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        Text(
+                          '${formatDay(booking.startTime)} · '
+                          '${formatDuration(booking.endTime.difference(booking.startTime))}',
+                          style: muted,
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  duration,
-                  style: TextStyle(
-                    color: Colors.grey[600],
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-            if (booking.notes != null && booking.notes!.isNotEmpty) ...[
-              const SizedBox(height: 4),
+                  if (isUpcoming(booking, DateTime.now()))
+                    PopupMenuButton<String>(
+                      tooltip: 'Booking actions',
+                      onSelected: (value) {
+                        if (value == 'edit') {
+                          _open(context);
+                        } else {
+                          confirmAndCancelBooking(context, booking);
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(value: 'edit', child: Text('Edit')),
+                        PopupMenuItem(
+                          value: 'cancel',
+                          child: Text('Cancel booking'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
               Text(
-                booking.notes!,
-                style: TextStyle(
-                  color: Colors.grey[600],
-                  fontSize: 12,
-                  fontStyle: FontStyle.italic,
-                ),
+                booking.title ?? 'Untitled Booking',
+                style: theme.textTheme.titleMedium,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                roomName,
+                style: muted,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-            ],
-          ],
-        ),
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) => _handleMenuAction(context, value),
-          itemBuilder: (context) => [
-            const PopupMenuItem(
-              value: 'edit',
-              child: Row(
-                children: [
-                  Icon(Icons.edit, size: 20),
-                  SizedBox(width: 8),
-                  Text('Edit'),
-                ],
-              ),
-            ),
-            if (booking.status != db.BookingStatus.cancelled)
-              const PopupMenuItem(
-                value: 'cancel',
-                child: Row(
-                  children: [
-                    Icon(Icons.cancel, size: 20, color: Colors.red),
-                    SizedBox(width: 8),
-                    Text('Cancel', style: TextStyle(color: Colors.red)),
-                  ],
+              if (notes != null && notes.isNotEmpty)
+                Text(
+                  notes,
+                  style: muted,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-          ],
+              const SizedBox(height: AppSpacing.sm),
+              StatusBadge.booking(booking),
+            ],
+          ),
         ),
-        onTap: () => _handleMenuAction(context, 'edit'),
       ),
     );
-  }
-
-  void _handleMenuAction(BuildContext context, String action) {
-    switch (action) {
-      case 'edit':
-        Navigator.of(context)
-            .push(
-          MaterialPageRoute(
-            builder: (context) =>
-                ChangeNotifierProvider<BookingViewModel>.value(
-              value: context.read<BookingViewModel>(),
-              child: EditBookingPage(booking: booking),
-            ),
-          ),
-        )
-            .then((_) {
-          // Refresh the booking list after editing
-          if (context.mounted) {
-            context.read<BookingViewModel>().refresh();
-          }
-        });
-        break;
-      case 'cancel':
-        _showCancelDialog(context);
-        break;
-    }
-  }
-
-  Future<void> _showCancelDialog(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cancel Booking'),
-        content: const Text('Are you sure you want to cancel this booking?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('No'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Yes, Cancel'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && context.mounted) {
-      final vm = context.read<BookingViewModel>();
-      final success = await vm.cancelBooking(booking.id);
-
-      if (context.mounted) {
-        if (success) {
-          final notice = vm.infoMessage ?? 'Booking cancelled successfully.';
-          vm.clearMessages();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(notice)),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(vm.error ?? 'Unable to cancel booking.')),
-          );
-          vm.clearError();
-        }
-      }
-    }
-  }
-
-  Color _getStatusColor(db.BookingStatus status) {
-    switch (status) {
-      case db.BookingStatus.pending:
-        return Colors.orange;
-      case db.BookingStatus.confirmed:
-        return Colors.green;
-      case db.BookingStatus.completed:
-        return Colors.blueGrey;
-      case db.BookingStatus.rejected:
-      case db.BookingStatus.cancelled:
-      case db.BookingStatus.noShow:
-        return Colors.red;
-    }
-  }
-
-  IconData _getStatusIcon(db.BookingStatus status) {
-    switch (status) {
-      case db.BookingStatus.pending:
-        return Icons.schedule;
-      case db.BookingStatus.confirmed:
-        return Icons.check_circle;
-      case db.BookingStatus.completed:
-        return Icons.task_alt;
-      case db.BookingStatus.rejected:
-      case db.BookingStatus.cancelled:
-        return Icons.cancel;
-      case db.BookingStatus.noShow:
-        return Icons.person_off;
-    }
-  }
-
-  String _formatDate(DateTime value) =>
-      '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
-
-  String _formatTime(DateTime value) =>
-      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
-
-  String _formatDuration(DateTime start, DateTime end) {
-    final duration = end.difference(start);
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes % 60;
-
-    if (hours > 0) {
-      return '${hours}h ${minutes}m';
-    } else {
-      return '${minutes}m';
-    }
   }
 }

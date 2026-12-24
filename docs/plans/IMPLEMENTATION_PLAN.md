@@ -437,7 +437,7 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Tests: deep link per tab; non-admin redirect; role toggle writes `role`; last-admin guard; settings round trip; Broadcast label.
 - Acceptance: `A-TEST` + `A-COV`.
 
-### [ ] M6-05 UI P1
+### [x] M6-05 UI P1
 - Files (owned): `lib/core/theme/**`, `lib/shared/widgets/**`, `lib/core/utils/formatters.dart`, `lib/features/home/**`, `lib/features/bookings/presentation/**`, `lib/features/rooms/presentation/**`, `lib/features/maps/**`, `lib/features/auth/presentation/pages/login_page.dart`, related tests.
 - Behaviour (from `docs/research/ui-ux-update.md` T1 to T5, adjusted to the Notion P1 list): bottom navigation (Home, Rooms, My bookings, Admin for admins) instead of the swipe carousel; shared empty, error and status widgets with an app bar and back button on every loading and error state; My bookings shows only the user's own, with Upcoming and History tabs, start and end time and room name; one booking form for new and edit, with date, start time and duration presets (30, 60, 90 minutes), 15-minute steps, no past times, inline availability, a submit spinner and no overflow with long names at 360 dp and 200% text; room details "Book room" and "Directions" work; the map shows free rooms in green and ignores cancelled bookings. Keep the existing test finders listed in the research doc.
 - Tests: the tests named for T1 to T5 in the research doc, plus bottom navigation and map colour tests.

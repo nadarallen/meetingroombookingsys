@@ -11,10 +11,14 @@ import 'package:path/path.dart' as p;
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/theme/app_tokens.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/app_error.dart';
 import '../../../../shared/widgets/app_loading.dart';
+import '../../../../shared/widgets/empty_state.dart';
 import '../../../../shared/services/storage_service.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
+import '../../../maps/services/open_directions.dart';
 import '../viewmodels/room_list_view_model.dart';
 
 class RoomListPage extends StatelessWidget {
@@ -92,12 +96,13 @@ class _RoomListViewState extends State<_RoomListView> {
     // Keep search controller in sync with view model
     _syncSearchController(vm);
 
-    debugPrint(
-        'RoomListPage - User: ${auth.user?.email}, isAdmin: $isAdmin, rooms: ${vm.rooms.length}');
-
-    if (vm.loading) return const AppLoading(message: 'Loading rooms...');
-    if (vm.error != null) {
-      return AppError(message: vm.error!, onRetry: vm.refresh);
+    if (vm.loading || vm.error != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Meeting Rooms')),
+        body: vm.loading
+            ? const AppLoading(message: 'Loading rooms...')
+            : AppError(message: vm.error!, onRetry: vm.refresh),
+      );
     }
 
     return Scaffold(
@@ -109,8 +114,9 @@ class _RoomListViewState extends State<_RoomListView> {
             onPressed: () => context.push('/rooms/map'),
             icon: const Icon(Icons.map_outlined),
           ),
-          if (isAdmin)
+          if (isAdmin && kDebugMode)
             PopupMenuButton<String>(
+              tooltip: 'Debug tools',
               onSelected: (value) => _handleAdminAction(context, value),
               itemBuilder: (context) => [
                 const PopupMenuItem(
@@ -140,50 +146,29 @@ class _RoomListViewState extends State<_RoomListView> {
       ),
       body: Column(
         children: [
-          // Search and Filter Bar
-          Container(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: 'Search rooms by name, location...',
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: vm.searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: _clearSearch,
-                            )
-                          : null,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                IconButton(
-                  onPressed: () {
-                    // TODO: Implement filter functionality
-                  },
-                  icon: const Icon(Icons.filter_list),
-                  tooltip: 'Filter rooms',
-                ),
-              ],
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: TextField(
+              controller: _searchController,
+              decoration: InputDecoration(
+                labelText: 'Search rooms',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: vm.searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        tooltip: 'Clear search',
+                        onPressed: _clearSearch,
+                      )
+                    : null,
+              ),
             ),
           ),
           // Room List
           Expanded(
             child: vm.rooms.isEmpty
-                ? _buildEmptyState(context)
+                ? _buildEmptyState(context, vm.searchQuery, isAdmin)
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
                     itemCount: vm.rooms.length,
                     itemBuilder: (context, index) {
                       final room = vm.rooms[index];
@@ -467,218 +452,148 @@ class _RoomListViewState extends State<_RoomListView> {
     }
   }
 
-  Widget _buildEmptyState(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.meeting_room_outlined,
-            size: 80,
-            color: Colors.grey[400],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'No rooms available',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: Colors.grey[600],
-                ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Add some rooms to get started',
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: Colors.grey[500],
-                ),
-          ),
-        ],
+  Widget _buildEmptyState(BuildContext context, String query, bool isAdmin) {
+    if (query.isNotEmpty) {
+      return EmptyState(
+        icon: Icons.search_off,
+        title: 'No rooms match your search',
+        action: OutlinedButton(
+          onPressed: _clearSearch,
+          child: const Text('Clear'),
+        ),
+      );
+    }
+    return EmptyState(
+      icon: Icons.meeting_room_outlined,
+      title: 'No rooms available',
+      body: isAdmin ? 'Add some rooms to get started' : null,
+    );
+  }
+
+  void _book(Room room) {
+    context.push(Uri(
+      path: '/bookings/new',
+      queryParameters: {'roomId': room.id},
+    ).toString());
+  }
+
+  Future<void> _showDetails(Room room) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => _RoomDetails(
+        room: room,
+        onBook: () {
+          Navigator.of(sheetContext).pop();
+          _book(room);
+        },
+        onDirections: () {
+          Navigator.of(sheetContext).pop();
+          openDirections(context, room);
+        },
       ),
     );
   }
 
   Widget _buildRoomCard(
       BuildContext context, Room room, bool deleting, bool isAdmin) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    // The thumbnail gives way to the text at large text sizes.
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final imageUrl = room.imageUrl;
+
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          // TODO: Navigate to room details
-        },
+        onTap: () => _showDetails(room),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Room Image
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: room.imageUrl != null && room.imageUrl!.isNotEmpty
-                        ? Image.network(
-                            room.imageUrl!,
-                            width: 80,
-                            height: 80,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) {
-                              return _buildRoomImagePlaceholder(context);
-                            },
-                          )
-                        : _buildRoomImagePlaceholder(context),
-                  ),
-                  const SizedBox(width: 16),
-                  // Room Info
+                  if (!largeText) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AppSpacing.sm),
+                      child: imageUrl != null && imageUrl.isNotEmpty
+                          ? Image.network(
+                              imageUrl,
+                              width: 56,
+                              height: 56,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  _buildRoomImagePlaceholder(context),
+                            )
+                          : _buildRoomImagePlaceholder(context),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                room.name,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                              ),
-                            ),
-                            if (isAdmin)
-                              PopupMenuButton<String>(
-                                itemBuilder: (context) => [
-                                  const PopupMenuItem(
-                                    value: 'edit',
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.edit, size: 20),
-                                        SizedBox(width: 8),
-                                        Text('Edit'),
-                                      ],
-                                    ),
-                                  ),
-                                  if (!deleting)
-                                    const PopupMenuItem(
-                                      value: 'delete',
-                                      child: Row(
-                                        children: [
-                                          Icon(Icons.delete,
-                                              size: 20, color: Colors.red),
-                                          SizedBox(width: 8),
-                                          Text('Delete',
-                                              style:
-                                                  TextStyle(color: Colors.red)),
-                                        ],
-                                      ),
-                                    ),
-                                ],
-                                onSelected: (value) {
-                                  if (value == 'edit') {
-                                    _showEditRoomDialog(context, room);
-                                  } else if (value == 'delete') {
-                                    _confirmDelete(context, room);
-                                  }
-                                },
-                                child: deleting
-                                    ? const SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2),
-                                      )
-                                    : const Padding(
-                                        padding: EdgeInsets.all(8.0),
-                                        child: Icon(Icons.more_vert),
-                                      ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.people_outline,
-                              size: 16,
-                              color: Colors.grey[600],
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${room.capacity} people',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(
-                                    color: Colors.grey[600],
-                                  ),
-                            ),
-                            const SizedBox(width: 16),
-                            Icon(
-                              Icons.location_on_outlined,
-                              size: 16,
-                              color: Colors.grey[600],
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                room.location,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(
-                                      color: Colors.grey[600],
-                                    ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (room.description != null &&
-                            room.description!.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            room.description!,
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Colors.grey[700],
-                                    ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                        Text(room.name, style: theme.textTheme.titleMedium),
+                        Text(formatPeople(room.capacity), style: muted),
+                        Text(room.location, style: muted),
                       ],
                     ),
                   ),
+                  if (isAdmin && deleting)
+                    const Padding(
+                      padding: EdgeInsets.all(AppSpacing.md),
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          semanticsLabel: 'Deleting room',
+                        ),
+                      ),
+                    )
+                  else if (isAdmin)
+                    PopupMenuButton<String>(
+                      tooltip: 'Room actions',
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(value: 'edit', child: Text('Edit')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      ],
+                      onSelected: (value) {
+                        if (value == 'edit') {
+                          _showEditRoomDialog(context, room);
+                        } else {
+                          _confirmDelete(context, room);
+                        }
+                      },
+                    ),
                 ],
               ),
-              const SizedBox(height: 12),
-              // Room Status and Actions
-              Row(
-                children: [
-                  _buildStatusChip(context, room),
-                  const Spacer(),
-                  if (room.latitude != null && room.longitude != null)
-                    IconButton(
-                      onPressed: () {
-                        // TODO: Open in maps
-                      },
+              const SizedBox(height: AppSpacing.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => openDirections(context, room),
                       icon: const Icon(Icons.directions),
-                      tooltip: 'Get directions',
+                      label: const Text('Directions'),
                     ),
-                  IconButton(
-                    onPressed: () {
-                      // TODO: Book room
-                    },
-                    icon: const Icon(Icons.event_available),
-                    tooltip: 'Book room',
-                  ),
-                ],
+                    TextButton.icon(
+                      onPressed: () => _book(room),
+                      icon: const Icon(Icons.event_available),
+                      label: const Text('Book'),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -688,54 +603,14 @@ class _RoomListViewState extends State<_RoomListView> {
   }
 
   Widget _buildRoomImagePlaceholder(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      width: 80,
-      height: 80,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceVariant,
-        borderRadius: BorderRadius.circular(8),
-      ),
+      width: 56,
+      height: 56,
+      color: scheme.surfaceContainerHighest,
       child: Icon(
         Icons.meeting_room_outlined,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-        size: 32,
-      ),
-    );
-  }
-
-  Widget _buildStatusChip(BuildContext context, Room room) {
-    // TODO: Implement actual availability checking
-    final statusColor = Colors.green;
-    final statusText = 'Available';
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: statusColor.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: statusColor.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: statusColor,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            statusText,
-            style: TextStyle(
-              color: statusColor,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
+        color: scheme.onSurfaceVariant,
       ),
     );
   }
@@ -746,6 +621,56 @@ class _RoomListViewState extends State<_RoomListView> {
       builder: (context) => ChangeNotifierProvider.value(
         value: context.read<RoomListViewModel>(),
         child: _EditRoomDialog(room: room),
+      ),
+    );
+  }
+}
+
+class _RoomDetails extends StatelessWidget {
+  const _RoomDetails({
+    required this.room,
+    required this.onBook,
+    required this.onDirections,
+  });
+
+  final Room room;
+  final VoidCallback onBook;
+  final VoidCallback onDirections;
+
+  @override
+  Widget build(BuildContext context) {
+    final description = room.description;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child:
+                Text(room.name, style: Theme.of(context).textTheme.titleLarge),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(formatPeople(room.capacity)),
+          Text(room.location),
+          if (description != null && description.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(description),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          ElevatedButton.icon(
+            onPressed: onBook,
+            icon: const Icon(Icons.event_available),
+            label: const Text('Book room'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton.icon(
+            onPressed: onDirections,
+            icon: const Icon(Icons.directions),
+            label: const Text('Directions'),
+          ),
+        ],
       ),
     );
   }

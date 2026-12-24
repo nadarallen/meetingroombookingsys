@@ -2,7 +2,24 @@ import 'package:flutter/foundation.dart';
 
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
+import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
+
+/// Whether a live booking holds [roomId] at [now]. Cancelled, rejected, missed
+/// and locally deleted bookings leave the room free.
+bool isRoomBookedNow(String roomId, Iterable<dynamic> bookings, DateTime now) {
+  return bookings.whereType<Booking>().any((booking) =>
+      booking.roomId == roomId &&
+      booking.status != BookingStatus.cancelled &&
+      booking.status != BookingStatus.rejected &&
+      booking.status != BookingStatus.noShow &&
+      booking.syncStatus != SyncStatus.pendingDelete &&
+      !booking.startTime.isAfter(now) &&
+      booking.endTime.isAfter(now));
+}
+
+/// Marker hue: green when free, red when booked.
+double roomMarkerHue({required bool booked}) => booked ? 0 : 120;
 
 class RoomMapViewModel extends ChangeNotifier {
   RoomMapViewModel({

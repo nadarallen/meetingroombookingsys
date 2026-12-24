@@ -218,11 +218,11 @@ void main() {
         repo.emitUser(aUser(role: 'admin'));
         await tester.pumpAndSettle();
 
-        await tester.drag(find.byType(PageView), const Offset(-800, 0));
-        await tester.pumpAndSettle();
-        await tester.drag(find.byType(PageView), const Offset(-800, 0));
-        await tester.pumpAndSettle();
-
+        await tester.scrollUntilVisible(
+          find.text(tile),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.ensureVisible(find.text(tile));
         await tester.pumpAndSettle();
         await tester.tap(find.text(tile));
