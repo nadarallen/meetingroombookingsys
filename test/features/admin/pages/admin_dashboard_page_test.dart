@@ -10,10 +10,25 @@ import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/admin/presentation/pages/admin_analytics_page.dart';
 import 'package:meeting_room_booking/features/admin/presentation/pages/admin_dashboard_page.dart';
 import 'package:meeting_room_booking/features/admin/presentation/pages/broadcast_notification_page.dart';
+import 'package:meeting_room_booking/features/admin/presentation/pages/user_management_page.dart';
 import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../helpers/test_helpers.dart';
+
+/// Opens the action menu on [name]'s card. A snackbar from the previous step
+/// would cover the lowest card, so it is dismissed first.
+Future<void> openActionsFor(WidgetTester tester, String name) async {
+  ScaffoldMessenger.of(tester.element(find.byType(UserManagementPage)))
+      .clearSnackBars();
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(
+      of: find.widgetWithText(ListTile, name),
+      matching: find.byTooltip('User actions'),
+    ),
+  );
+}
 
 void main() {
   late LocalDatabase localDb;
@@ -23,9 +38,17 @@ void main() {
   late FakeAuthRepository authRepo;
   late AuthViewModel authVm;
 
+  late SharedPreferences prefs;
+
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final prefs = await SharedPreferences.getInstance();
+    prefs = await SharedPreferences.getInstance();
+  });
+
+  // Called inside each test body, not from setUp: setUp runs outside the
+  // fake-async zone, and streams or completed futures created there deliver
+  // their callbacks on a queue the test never flushes.
+  void createFixtures() {
     localDb = testWidgetLocalDatabase();
     firestore = fakeFirestore();
     remoteService = FirestoreService(firestore: firestore);
@@ -37,7 +60,7 @@ void main() {
       initialUser: aUser(uid: 'admin-1', role: 'admin'),
     );
     authVm = AuthViewModel(authRepo, prefs)..init();
-  });
+  }
 
   tearDown(() async {
     authVm.dispose();
@@ -49,6 +72,7 @@ void main() {
   testWidgets(
       'overview hides Pending Approvals outside approval mode and shows it in approval mode',
       (tester) async {
+    createFixtures();
     await localDb.upsertRoom(aRoom(id: 'room-1'));
     await localDb.upsertUser(anAppUser(id: 'admin-1', role: 'admin'));
     await localDb.upsertBooking(
@@ -91,6 +115,7 @@ void main() {
   testWidgets(
       'overview quick actions open Analytics tab and Broadcast page with simulated label',
       (tester) async {
+    createFixtures();
     await pumpWithProviders(
       tester,
       const AdminDashboardPage(),
@@ -123,6 +148,7 @@ void main() {
   testWidgets(
       'users tab shows fullName, booking/no-show counts, role toggle writes role with confirm dialog, and guards self and last admin',
       (tester) async {
+    createFixtures();
     await firestore.collection('users').doc('admin-1').set({
       'fullName': 'Admin Self',
       'email': 'admin@example.com',
@@ -175,7 +201,7 @@ void main() {
     );
 
     // Promote Asha to admin via confirm dialog.
-    await tester.tap(find.byTooltip('User actions').last);
+    await openActionsFor(tester, 'Asha Fullname');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Promote to Admin'));
     await tester.pumpAndSettle();
@@ -189,7 +215,7 @@ void main() {
     expect(promotedDoc.data()?.containsKey('isAdmin'), isFalse);
 
     // Demote Asha back to member while admin-1 remains admin.
-    await tester.tap(find.byTooltip('User actions').last);
+    await openActionsFor(tester, 'Asha Fullname');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Demote to Member'));
     await tester.pumpAndSettle();
@@ -201,7 +227,7 @@ void main() {
     expect(demotedDoc.data()?['role'], 'member');
 
     // Toggle Asha inactive -> writes isActive: false.
-    await tester.tap(find.byTooltip('User actions').last);
+    await openActionsFor(tester, 'Asha Fullname');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Deactivate'));
     await tester.pumpAndSettle();
@@ -214,6 +240,7 @@ void main() {
   testWidgets(
       'last-admin guard blocks demoting the only other admin when not self',
       (tester) async {
+    createFixtures();
     await firestore.collection('users').doc('only-admin').set({
       'fullName': 'Sole Admin',
       'email': 'sole@example.com',
@@ -247,6 +274,7 @@ void main() {
 
   testWidgets('settings tab loads and saves settings/app round trip',
       (tester) async {
+    createFixtures();
     await remoteService.upsertAppSettings(
       const AppSettings(
         businessStartHour: 8,
@@ -292,6 +320,7 @@ void main() {
   testWidgets(
       'bookings tab filters, shows failed-sync rows, and approves pending bookings in approval mode',
       (tester) async {
+    createFixtures();
     await syncManager.updateAppSettings(
       const AppSettings(confirmationMode: ConfirmationMode.approval),
     );
@@ -330,7 +359,11 @@ void main() {
     expect(find.text('Broken Sync'), findsOneWidget);
     expect(find.text('Sync failed (conflict)'), findsOneWidget);
 
-    await tester.tap(find.text('Approve').first);
+    // Only the unsent-but-healthy row can be approved, not the failed one.
+    expect(find.text('Approve'), findsOneWidget);
+    await tester.ensureVisible(find.text('Approve'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Approve'));
     await tester.pumpAndSettle();
 
     final updated = await localDb.getBookingById('b-pending');
@@ -340,6 +373,7 @@ void main() {
   testWidgets(
       'analytics tab computes utilization, no-show rate, and copies CSV',
       (tester) async {
+    createFixtures();
     String? copiedCsv;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {

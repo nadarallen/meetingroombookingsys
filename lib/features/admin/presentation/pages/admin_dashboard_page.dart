@@ -176,6 +176,19 @@ class _OverviewTabState extends State<_OverviewTab> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
+    final settings =
+        context.read<DatabaseSyncManager?>()?.appSettingsListenable;
+    if (settings == null) return _buildMetrics(colorScheme, false);
+    return ValueListenableBuilder<AppSettings>(
+      valueListenable: settings,
+      builder: (context, value, _) => _buildMetrics(
+        colorScheme,
+        value.confirmationMode == ConfirmationMode.approval,
+      ),
+    );
+  }
+
+  Widget _buildMetrics(ColorScheme colorScheme, bool isApprovalMode) {
     return FutureBuilder<Map<String, dynamic>>(
       future: _metricsFuture,
       builder: (context, snapshot) {
@@ -209,7 +222,6 @@ class _OverviewTabState extends State<_OverviewTab> {
         }
 
         final metrics = snapshot.data!;
-        final isApprovalMode = metrics['approvalMode'] as bool;
         final cards = <Widget>[
           _MetricCard(
             title: 'Today\'s Bookings',
@@ -367,7 +379,6 @@ class _OverviewTabState extends State<_OverviewTab> {
       'activeUsers': activeUsers,
       'roomUtilization': roomUtilization,
       'pendingApprovals': pendingApprovals,
-      'approvalMode': settings.confirmationMode == ConfirmationMode.approval,
     };
   }
 }
@@ -1143,8 +1154,11 @@ class _BookingsTabState extends State<_BookingsTab> {
                                 user?.displayName?.isNotEmpty == true
                                     ? user!.displayName!
                                     : (user?.email ?? booking.userId);
+                            // A failed-sync row never reached the server, so
+                            // there is nothing there to approve.
                             final canApproveReject = _approvalMode &&
-                                booking.status == BookingStatus.pending;
+                                booking.status == BookingStatus.pending &&
+                                booking.syncStatus != SyncStatus.failed;
                             final canCancel =
                                 booking.status == BookingStatus.pending ||
                                     booking.status == BookingStatus.confirmed;

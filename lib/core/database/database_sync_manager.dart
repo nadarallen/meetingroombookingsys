@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import 'firestore_service.dart';
 import 'local_database.dart';
@@ -21,13 +22,18 @@ class DatabaseSyncManager {
 
   StreamSubscription<List<Booking>>? _bookingSubscription;
   StreamSubscription<List<Room>>? _roomSubscription;
-  Future<void> _applyQueue = Future<void>.value();
-  AppSettings _appSettings = AppSettings.defaults();
+  // Null while idle: a completed future keeps delivering on the zone that made
+  // it, which stalls awaiters in another zone (widget tests).
+  Future<void>? _applyQueue;
+  final ValueNotifier<AppSettings> _settings =
+      ValueNotifier(AppSettings.defaults());
   bool _initialised = false;
   bool _disposed = false;
 
   bool get isInitialized => _initialised;
-  AppSettings get appSettings => _appSettings;
+  AppSettings get appSettings => _settings.value;
+  ValueListenable<AppSettings> get appSettingsListenable => _settings;
+  set _appSettings(AppSettings value) => _settings.value = value;
 
   Future<void> initialize({bool enableListeners = true}) async {
     if (_initialised) return;
@@ -93,8 +99,15 @@ class DatabaseSyncManager {
   /// edit wins over the cloud copy, but a cloud cancellation/rejection beats an
   /// edit, and synced rows absent from the cloud are pruned locally.
   Future<void> _applyRemoteBookings(List<Booking> bookings) {
-    final next = _applyQueue.then((_) => _mergeRemoteBookings(bookings));
-    _applyQueue = next.catchError((Object _) {});
+    final previous = _applyQueue;
+    final next = previous == null
+        ? _mergeRemoteBookings(bookings)
+        : previous.then((_) => _mergeRemoteBookings(bookings));
+    late final Future<void> settled;
+    settled = next.catchError((Object _) {}).whenComplete(() {
+      if (identical(_applyQueue, settled)) _applyQueue = null;
+    });
+    _applyQueue = settled;
     return next;
   }
 
@@ -213,7 +226,7 @@ class DatabaseSyncManager {
     } catch (_) {
       // Offline or unstubbed mock: keep cached/default settings.
     }
-    return _appSettings;
+    return appSettings;
   }
 
   Future<void> _recordRetryableError(Booking booking, String errorCode) async {

@@ -554,7 +554,11 @@ class _UserCard extends StatelessWidget {
                       ? Icons.person_outline
                       : Icons.admin_panel_settings_outlined),
                   const SizedBox(width: 8),
-                  Text(isRoleAdmin ? 'Demote to Member' : 'Promote to Admin'),
+                  Flexible(
+                    child: Text(
+                      isRoleAdmin ? 'Demote to Member' : 'Promote to Admin',
+                    ),
+                  ),
                 ],
               ),
             ),
