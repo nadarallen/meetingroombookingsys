@@ -107,21 +107,61 @@ service cloud.firestore {
         );
     }
 
-    function isValidSlotLockCreate() {
-      let lock = request.resource.data;
-      let bookingPath = /databases/$(database)/documents/bookings/$(lock.bookingId);
-      return lock.bookingId is string
-        && lock.roomId is string
-        && lock.userId is string
-        && (lock.userId == request.auth.uid || isAdmin())
-        && lock.slotStart is timestamp
-        && lock.keys().hasOnly(['bookingId', 'roomId', 'userId', 'slotStart', 'createdAt'])
-        && existsAfter(bookingPath)
-        && getAfter(bookingPath).data.roomId == lock.roomId
-        && getAfter(bookingPath).data.userId == lock.userId
-        && getAfter(bookingPath).data.get('status', 'pending') in ['pending', 'confirmed']
-        && lock.slotStart >= getAfter(bookingPath).data.startTime
-        && lock.slotStart < getAfter(bookingPath).data.endTime;
+    // ---- Room-day slot sets (ADR 0002). Slot = 15 min; day = local day at UTC+05:30.
+    // Keep the offset equal to lib/core/database/slot_day.dart.
+    function heldSlots(b) {
+      return b.get('status', 'pending') in ['pending', 'confirmed'] ? b.slots : [];
+    }
+    function dayPath(roomId, day) {
+      return /databases/$(database)/documents/rooms/$(roomId)/days/$(string(day));
+    }
+    function validSlots() {
+      let b = request.resource.data;
+      let first = (b.startTime.toMillis() + 19800000) / 900000;
+      let end = (b.endTime.toMillis() + 19800000 + 899999) / 900000;
+      let lo = first % 96;
+      let hi = lo + end - first;
+      let settingsPath = /databases/$(database)/documents/settings/app;
+      let maxMinutes = exists(settingsPath) ? get(settingsPath).data.get('maxBookingMinutes', 240) : 240;
+      return hi > lo && hi <= 96
+        && hi - lo <= (maxMinutes + 14) / 15
+        && b.day == first / 96
+        && b.slots == [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95][lo:hi];
+    }
+    function slotFieldsUnchanged() {
+      let a = request.resource.data;
+      let b = resource.data;
+      return a.startTime == b.startTime
+        && a.endTime == b.endTime
+        && a.day == b.day
+        && a.slots == b.slots;
+    }
+    // The day document goes from taken to taken - old + new, and new was free.
+    function swapped(path, old, new) {
+      let rest = (exists(path) ? get(path).data.taken : []).toSet().difference(old.toSet());
+      return !rest.hasAny(new) && getAfter(path).data.taken.toSet() == rest.union(new.toSet());
+    }
+    function dayChanged(bookingId, roomId, day, old, new) {
+      return old == new
+        || (getAfter(dayPath(roomId, day)).data.lastBooking == bookingId
+            && swapped(dayPath(roomId, day), old, new));
+    }
+    function movedDaysMatch(bookingId) {
+      let b = resource.data; let a = request.resource.data;
+      return a.roomId == b.roomId && a.day == b.day
+        ? dayChanged(bookingId, b.roomId, b.day, heldSlots(b), heldSlots(a))
+        : dayChanged(bookingId, b.roomId, b.day, heldSlots(b), [])
+          && dayChanged(bookingId, a.roomId, a.day, [], heldSlots(a));
+    }
+    // Slots a booking holds in one room and day; null booking holds none.
+    function heldIn(b, roomId, day) {
+      return b == null || b.roomId != roomId || b.get('day', -1) != day ? [] : heldSlots(b);
+    }
+    function dayJustified(roomId, day) {
+      let path = /databases/$(database)/documents/bookings/$(request.resource.data.lastBooking);
+      let old = heldIn(exists(path) ? get(path).data : null, roomId, day);
+      let new = heldIn(existsAfter(path) ? getAfter(path).data : null, roomId, day);
+      return old != new && swapped(dayPath(roomId, day), old, new);
     }
 
     match /users/{userId} {
@@ -163,6 +203,20 @@ service cloud.firestore {
     match /rooms/{roomId} {
       allow read: if isSignedIn();
       allow write: if isAdmin();
+
+      match /days/{day} {
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn()
+          && isUserActive()
+          && day == string(int(day))
+          && request.resource.data.keys().hasOnly(['taken', 'lastBooking'])
+          && request.resource.data.taken is list
+          && request.resource.data.taken.size() <= 96
+          && request.resource.data.taken.size() == request.resource.data.taken.toSet().size()
+          && request.resource.data.lastBooking is string
+          && dayJustified(roomId, int(day));
+        allow delete: if false;
+      }
     }
 
     match /amenities/{amenityId} {
@@ -181,27 +235,22 @@ service cloud.firestore {
         && isUserActive()
         && (request.resource.data.userId == request.auth.uid || isAdmin())
         && hasValidBookingFields()
-        && isValidInitialBookingStatus();
+        && isValidInitialBookingStatus()
+        && validSlots()
+        && dayChanged(bookingId, request.resource.data.roomId, request.resource.data.day, [], heldSlots(request.resource.data));
       allow update: if isUserActive()
         && (isBookingOwner() || isAdmin())
         && request.resource.data.userId == resource.data.userId
         && hasValidBookingFields()
-        && isValidBookingTransition();
+        && isValidBookingTransition()
+        && (slotFieldsUnchanged() || validSlots())
+        && movedDaysMatch(bookingId);
       allow delete: if isSignedIn()
         && isUserActive()
         && (isAdmin()
             || (isBookingOwner()
-                && resource.data.get('status', 'pending') in ['pending', 'confirmed']));
-    }
-
-    match /slotLocks/{lockId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
-        && isUserActive()
-        && isValidSlotLockCreate();
-      allow update: if false;
-      allow delete: if isSignedIn()
-        && (resource.data.get('userId', '') == request.auth.uid || isAdmin());
+                && resource.data.get('status', 'pending') in ['pending', 'confirmed']))
+        && dayChanged(bookingId, resource.data.roomId, resource.data.get('day', 0), heldSlots(resource.data), []);
     }
 
     match /notifications/{notificationId} {

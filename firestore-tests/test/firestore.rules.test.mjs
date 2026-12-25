@@ -7,6 +7,12 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
+import {
+  bookingData,
+  inDayWindowContainingNow,
+  seedBooking,
+  writeBooking,
+} from './helpers.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rulesPath = path.resolve(__dirname, '../../firestore.rules');
@@ -19,26 +25,7 @@ const ADMIN_UID = 'user-admin-1';
 /** @type {import('@firebase/rules-unit-testing').RulesTestEnvironment} */
 let testEnv;
 
-function validBookingCloudMap(userId, overrides = {}) {
-  const start = new Date('2026-07-01T09:00:00.000Z');
-  const end = new Date('2026-07-01T10:00:00.000Z');
-  return {
-    roomId: 'room-alpha',
-    userId,
-    startTime: start,
-    endTime: end,
-    status: 'pending',
-    title: 'Design Sync',
-    notes: null,
-    createdAt: new Date('2026-07-01T08:00:00.000Z'),
-    updatedAt: new Date('2026-07-01T08:00:00.000Z'),
-    metadata: {},
-    syncStatus: 'synced',
-    noShowRiskScore: null,
-    checkedIn: null,
-    ...overrides,
-  };
-}
+const validBookingCloudMap = bookingData;
 
 function validRoomCloudMap(overrides = {}) {
   return {
@@ -485,19 +472,15 @@ describe('Firestore Security Rules', () => {
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       const bookingRef = memberDb.collection('bookings').doc('b-own');
 
-      // Create via transaction (createBookingWithConflictCheck / pushPendingChanges shape)
-      await assertSucceeds(
-        memberDb.runTransaction(async (txn) => {
-          txn.set(bookingRef, validBookingCloudMap(MEMBER_UID), { merge: true });
-        }),
-      );
+      // Create via batch with day doc
+      await assertSucceeds(writeBooking(memberDb, 'b-own', bookingData(MEMBER_UID)));
 
-      // Update via transaction (updateBookingWithConflictCheck / retry pushPendingChanges shape)
+      // Update via transaction (title only, no day doc change)
       await assertSucceeds(
         memberDb.runTransaction(async (txn) => {
           txn.set(
             bookingRef,
-            validBookingCloudMap(MEMBER_UID, {
+            bookingData(MEMBER_UID, {
               title: 'Updated Sync',
               syncStatus: 'synced',
             }),
@@ -509,25 +492,22 @@ describe('Firestore Security Rules', () => {
       // Direct upsertBooking shape (set with merge)
       await assertSucceeds(
         bookingRef.set(
-          validBookingCloudMap(MEMBER_UID, { title: 'Direct Upsert' }),
+          bookingData(MEMBER_UID, { title: 'Direct Upsert' }),
           { merge: true },
         ),
       );
 
       // Delete own booking (deleteBooking shape)
-      await assertSucceeds(bookingRef.delete());
+      await assertSucceeds(writeBooking(memberDb, 'b-own', null));
     });
 
     it('owner can create and update a booking with status confirmed', async () => {
       await seedMemberDoc(MEMBER_UID);
-      const bookingRef = testEnv
-        .authenticatedContext(MEMBER_UID)
-        .firestore()
-        .collection('bookings')
-        .doc('b-confirmed');
-      const confirmed = validBookingCloudMap(MEMBER_UID, { status: 'confirmed' });
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      const bookingRef = memberDb.collection('bookings').doc('b-confirmed');
+      const confirmed = bookingData(MEMBER_UID, { status: 'confirmed' });
 
-      await assertSucceeds(bookingRef.set(confirmed, { merge: true }));
+      await assertSucceeds(writeBooking(memberDb, 'b-confirmed', confirmed));
       await assertSucceeds(
         bookingRef.set({ ...confirmed, title: 'Edited' }, { merge: true }),
       );
@@ -547,33 +527,25 @@ describe('Firestore Security Rules', () => {
 
     it('owner can cancel own booking', async () => {
       await seedMemberDoc(MEMBER_UID);
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context
-          .firestore()
-          .collection('bookings')
-          .doc('b-cancel')
-          .set(validBookingCloudMap(MEMBER_UID));
-      });
+      await seedBooking(testEnv, 'b-cancel', bookingData(MEMBER_UID));
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertSucceeds(
-        memberDb.collection('bookings').doc('b-cancel').update({
-          status: 'cancelled',
-          updatedAt: new Date('2026-07-01T08:30:00.000Z'),
-        }),
+        writeBooking(
+          memberDb,
+          'b-cancel',
+          bookingData(MEMBER_UID, {
+            status: 'cancelled',
+            updatedAt: new Date('2026-07-01T08:30:00.000Z'),
+          }),
+        ),
       );
     });
 
     it("member cannot overwrite another user's booking", async () => {
       await seedMemberDoc(MEMBER_UID);
       await seedMemberDoc(OTHER_UID);
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context
-          .firestore()
-          .collection('bookings')
-          .doc('b-other')
-          .set(validBookingCloudMap(OTHER_UID));
-      });
+      await seedBooking(testEnv, 'b-other', bookingData(OTHER_UID));
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       // Signed-in member can read bookings (needed for conflict checks)
@@ -581,35 +553,28 @@ describe('Firestore Security Rules', () => {
 
       // Cannot overwrite, cancel, delete, or impersonate userId
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-other')
-          .set(validBookingCloudMap(OTHER_UID, { title: 'Hijacked' })),
+        writeBooking(
+          memberDb,
+          'b-other',
+          bookingData(OTHER_UID, { title: 'Hijacked' }),
+        ),
       );
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-other')
-          .update({ status: 'cancelled' }),
+        writeBooking(
+          memberDb,
+          'b-other',
+          bookingData(OTHER_UID, { status: 'cancelled' }),
+        ),
       );
-      await assertFails(memberDb.collection('bookings').doc('b-other').delete());
+      await assertFails(writeBooking(memberDb, 'b-other', null));
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-impersonate')
-          .set(validBookingCloudMap(OTHER_UID)),
+        writeBooking(memberDb, 'b-impersonate', bookingData(OTHER_UID)),
       );
     });
 
     it('member cannot reassign userId on own booking, while admin can manage bookings', async () => {
       await seedMemberDoc(MEMBER_UID);
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context
-          .firestore()
-          .collection('bookings')
-          .doc('b-1')
-          .set(validBookingCloudMap(MEMBER_UID));
-      });
+      await seedBooking(testEnv, 'b-1', bookingData(MEMBER_UID));
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertFails(
@@ -623,7 +588,7 @@ describe('Firestore Security Rules', () => {
       await assertFails(
         adminDb.collection('bookings').doc('b-1').update({ userId: OTHER_UID }),
       );
-      await assertSucceeds(adminDb.collection('bookings').doc('b-1').delete());
+      await assertSucceeds(writeBooking(adminDb, 'b-1', null));
     });
 
     it('booking with start>=end denied', async () => {
@@ -705,45 +670,7 @@ describe('Firestore Security Rules', () => {
     });
   });
 
-  describe('slotLocks and double-booking prevention', () => {
-    function lockId(roomId, utcDate) {
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${roomId}_${utcDate.getUTCFullYear()}${pad(utcDate.getUTCMonth() + 1)}${pad(utcDate.getUTCDate())}${pad(utcDate.getUTCHours())}${pad(utcDate.getUTCMinutes())}`;
-    }
-
-    function slotsFor(roomId, start, end) {
-      const slots = [];
-      for (let t = start.getTime(); t < end.getTime(); t += 15 * 60 * 1000) {
-        const slotStart = new Date(t);
-        slots.push({ id: lockId(roomId, slotStart), slotStart });
-      }
-      return slots;
-    }
-
-    async function bookWithLocks(db, bookingId, userId, roomId, start, end, status = 'confirmed') {
-      const batch = db.batch();
-      const bookingRef = db.collection('bookings').doc(bookingId);
-      batch.set(
-        bookingRef,
-        validBookingCloudMap(userId, {
-          roomId,
-          startTime: start,
-          endTime: end,
-          status,
-        }),
-      );
-      for (const slot of slotsFor(roomId, start, end)) {
-        batch.set(db.collection('slotLocks').doc(slot.id), {
-          bookingId,
-          roomId,
-          userId,
-          slotStart: slot.slotStart,
-          createdAt: new Date('2026-07-01T08:00:00.000Z'),
-        });
-      }
-      return batch.commit();
-    }
-
+  describe('day documents and double-booking prevention', () => {
     it('double booking of one slot fails', async () => {
       await seedMemberDoc(MEMBER_UID);
       await seedMemberDoc(OTHER_UID);
@@ -752,15 +679,33 @@ describe('Firestore Security Rules', () => {
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertSucceeds(
-        bookWithLocks(memberDb, 'b-slot-1', MEMBER_UID, 'room-alpha', start, end),
+        writeBooking(
+          memberDb,
+          'b-slot-1',
+          bookingData(MEMBER_UID, {
+            roomId: 'room-alpha',
+            startTime: start,
+            endTime: end,
+            status: 'confirmed',
+          }),
+        ),
       );
 
       const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
       await assertFails(
-        bookWithLocks(otherDb, 'b-slot-2', OTHER_UID, 'room-alpha', start, end),
+        writeBooking(
+          otherDb,
+          'b-slot-2',
+          bookingData(OTHER_UID, {
+            roomId: 'room-alpha',
+            startTime: start,
+            endTime: end,
+            status: 'confirmed',
+          }),
+        ),
       );
 
-      // Booking b-slot-2 must not be committed atomically when lock fails.
+      // Booking b-slot-2 must not be committed atomically when day doc fails.
       const secondSnap = await otherDb.collection('bookings').doc('b-slot-2').get();
       assert.equal(secondSnap.exists, false);
     });
@@ -775,51 +720,70 @@ describe('Firestore Security Rules', () => {
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertSucceeds(
-        bookWithLocks(memberDb, 'b-multi-1', MEMBER_UID, 'room-alpha', start1, end1),
+        writeBooking(
+          memberDb,
+          'b-multi-1',
+          bookingData(MEMBER_UID, {
+            roomId: 'room-alpha',
+            startTime: start1,
+            endTime: end1,
+            status: 'confirmed',
+          }),
+        ),
       );
 
       const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
       await assertFails(
-        bookWithLocks(otherDb, 'b-multi-2', OTHER_UID, 'room-alpha', start2, end2),
+        writeBooking(
+          otherDb,
+          'b-multi-2',
+          bookingData(OTHER_UID, {
+            roomId: 'room-alpha',
+            startTime: start2,
+            endTime: end2,
+            status: 'confirmed',
+          }),
+        ),
       );
 
-      // Non-overlapping later slot lock 10:00 must not have been written.
-      const trailingLock = await otherDb
-        .collection('slotLocks')
-        .doc('room-alpha_202607011000')
+      const daySnap = await otherDb
+        .collection('rooms')
+        .doc('room-alpha')
+        .collection('days')
+        .doc(String(bookingData(MEMBER_UID, { startTime: start1, endTime: end1 }).day))
         .get();
-      assert.equal(trailingLock.exists, false);
+      assert.deepEqual(daySnap.data().taken, [58, 59, 60, 61]);
     });
 
-    it('slot lock without matching booking fails and delete is owner or admin only', async () => {
+    it('day doc without matching booking fails and delete is denied', async () => {
       await seedMemberDoc(MEMBER_UID);
       await seedMemberDoc(OTHER_UID);
       const start = new Date('2026-07-01T11:00:00.000Z');
       const end = new Date('2026-07-01T11:15:00.000Z');
+      const data = bookingData(MEMBER_UID, {
+        roomId: 'room-alpha',
+        startTime: start,
+        endTime: end,
+        status: 'confirmed',
+      });
+      const dayRef = (db) =>
+        db.collection('rooms').doc('room-alpha').collection('days').doc(String(data.day));
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
-      // Orphan slot lock without booking fails
+      // Orphan day doc without booking fails
       await assertFails(
-        memberDb.collection('slotLocks').doc('room-alpha_202607011100').set({
-          bookingId: 'missing-booking',
-          roomId: 'room-alpha',
-          userId: MEMBER_UID,
-          slotStart: start,
-          createdAt: start,
+        dayRef(memberDb).set({
+          taken: data.slots,
+          lastBooking: 'missing-booking',
         }),
       );
 
-      await assertSucceeds(
-        bookWithLocks(memberDb, 'b-own-lock', MEMBER_UID, 'room-alpha', start, end),
-      );
+      await assertSucceeds(writeBooking(memberDb, 'b-own-lock', data));
 
       const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
-      await assertFails(
-        otherDb.collection('slotLocks').doc('room-alpha_202607011100').delete(),
-      );
-      await assertSucceeds(
-        memberDb.collection('slotLocks').doc('room-alpha_202607011100').delete(),
-      );
+      await assertFails(dayRef(otherDb).delete());
+      await assertFails(dayRef(memberDb).delete());
+      await assertSucceeds(writeBooking(memberDb, 'b-own-lock', null));
     });
   });
 
@@ -837,25 +801,24 @@ describe('Firestore Security Rules', () => {
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       // Cannot create directly as confirmed in approval mode
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-self-conf')
-          .set(validBookingCloudMap(MEMBER_UID, { status: 'confirmed' })),
+        writeBooking(
+          memberDb,
+          'b-self-conf',
+          bookingData(MEMBER_UID, { status: 'confirmed' }),
+        ),
       );
 
-      // Can create as pending
+      // Can create as pending (in-day window containing now so it never crosses UTC+05:30 midnight)
+      const nowWindow = inDayWindowContainingNow();
       await assertSucceeds(
-        memberDb
-          .collection('bookings')
-          .doc('b-approval')
-          .set(
-            validBookingCloudMap(MEMBER_UID, {
-              status: 'pending',
-              // In progress now, so the check-in below is inside its window.
-              startTime: new Date(Date.now() - 5 * 60 * 1000),
-              endTime: new Date(Date.now() + 55 * 60 * 1000),
-            }),
-          ),
+        writeBooking(
+          memberDb,
+          'b-approval',
+          bookingData(MEMBER_UID, {
+            status: 'pending',
+            ...nowWindow,
+          }),
+        ),
       );
 
       // Owner cannot self-confirm or reject
@@ -866,10 +829,11 @@ describe('Firestore Security Rules', () => {
           .update({ status: 'confirmed' }),
       );
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-approval')
-          .update({ status: 'rejected' }),
+        writeBooking(
+          memberDb,
+          'b-approval',
+          bookingData(MEMBER_UID, { status: 'rejected', ...nowWindow }),
+        ),
       );
 
       // Admin can confirm
@@ -888,10 +852,15 @@ describe('Firestore Security Rules', () => {
           .update({ checkedIn: true }),
       );
       await assertSucceeds(
-        memberDb
-          .collection('bookings')
-          .doc('b-approval')
-          .update({ status: 'cancelled' }),
+        writeBooking(
+          memberDb,
+          'b-approval',
+          bookingData(MEMBER_UID, {
+            status: 'cancelled',
+            checkedIn: true,
+            ...nowWindow,
+          }),
+        ),
       );
 
       // Terminal cancelled booking cannot be reopened
@@ -929,20 +898,11 @@ describe('Firestore Security Rules', () => {
       await seedMemberDoc(MEMBER_UID, { isActive: false });
       await seedMemberDoc(OTHER_UID, { active: false });
 
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context
-          .firestore()
-          .collection('bookings')
-          .doc('b-existing-deact')
-          .set(validBookingCloudMap(MEMBER_UID));
-      });
+      await seedBooking(testEnv, 'b-existing-deact', bookingData(MEMBER_UID));
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-deact-create')
-          .set(validBookingCloudMap(MEMBER_UID)),
+        writeBooking(memberDb, 'b-deact-create', bookingData(MEMBER_UID)),
       );
       await assertFails(
         memberDb
@@ -953,10 +913,7 @@ describe('Firestore Security Rules', () => {
 
       const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
       await assertFails(
-        otherDb
-          .collection('bookings')
-          .doc('b-deact-other')
-          .set(validBookingCloudMap(OTHER_UID)),
+        writeBooking(otherDb, 'b-deact-other', bookingData(OTHER_UID)),
       );
     });
 
@@ -990,37 +947,34 @@ describe('Firestore Security Rules', () => {
 
     it('deactivated owner cannot delete booking', async () => {
       await seedMemberDoc(MEMBER_UID, { isActive: false });
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        await context
-          .firestore()
-          .collection('bookings')
-          .doc('b-deact-del')
-          .set(validBookingCloudMap(MEMBER_UID, { status: 'confirmed' }));
-      });
+      await seedBooking(
+        testEnv,
+        'b-deact-del',
+        bookingData(MEMBER_UID, { status: 'confirmed' }),
+      );
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
-      await assertFails(memberDb.collection('bookings').doc('b-deact-del').delete());
+      await assertFails(writeBooking(memberDb, 'b-deact-del', null));
     });
 
     it('owner cannot delete a noShow booking, but can delete confirmed; admin can delete noShow', async () => {
       await seedMemberDoc(MEMBER_UID);
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        const db = context.firestore();
-        await db
-          .collection('bookings')
-          .doc('b-noshow-del')
-          .set(validBookingCloudMap(MEMBER_UID, { status: 'noShow' }));
-        await db
-          .collection('bookings')
-          .doc('b-conf-del')
-          .set(validBookingCloudMap(MEMBER_UID, { status: 'confirmed' }));
-      });
+      await seedBooking(
+        testEnv,
+        'b-noshow-del',
+        bookingData(MEMBER_UID, { status: 'noShow' }),
+      );
+      await seedBooking(
+        testEnv,
+        'b-conf-del',
+        bookingData(MEMBER_UID, { status: 'confirmed' }),
+      );
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
 
-      await assertFails(memberDb.collection('bookings').doc('b-noshow-del').delete());
-      await assertSucceeds(memberDb.collection('bookings').doc('b-conf-del').delete());
-      await assertSucceeds(adminDb.collection('bookings').doc('b-noshow-del').delete());
+      await assertFails(writeBooking(memberDb, 'b-noshow-del', null));
+      await assertSucceeds(writeBooking(memberDb, 'b-conf-del', null));
+      await assertSucceeds(writeBooking(adminDb, 'b-noshow-del', null));
     });
 
     it('early check-in denied, in-window check-in allowed', async () => {
@@ -1031,23 +985,24 @@ describe('Firestore Security Rules', () => {
       const windowStart = new Date(now - 5 * 60 * 1000);
       const windowEnd = new Date(now + 55 * 60 * 1000);
 
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        const db = context.firestore();
-        await db.collection('bookings').doc('b-early-ci').set(
-          validBookingCloudMap(MEMBER_UID, {
-            status: 'confirmed',
-            startTime: futureStart,
-            endTime: futureEnd,
-          }),
-        );
-        await db.collection('bookings').doc('b-window-ci').set(
-          validBookingCloudMap(MEMBER_UID, {
-            status: 'confirmed',
-            startTime: windowStart,
-            endTime: windowEnd,
-          }),
-        );
-      });
+      await seedBooking(
+        testEnv,
+        'b-early-ci',
+        bookingData(MEMBER_UID, {
+          status: 'confirmed',
+          startTime: futureStart,
+          endTime: futureEnd,
+        }),
+      );
+      await seedBooking(
+        testEnv,
+        'b-window-ci',
+        bookingData(MEMBER_UID, {
+          status: 'confirmed',
+          startTime: windowStart,
+          endTime: windowEnd,
+        }),
+      );
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertFails(
@@ -1066,43 +1021,78 @@ describe('Firestore Security Rules', () => {
       const pastStart = new Date(now - 120 * 60 * 1000);
       const pastEnd = new Date(now - 60 * 60 * 1000);
 
-      await testEnv.withSecurityRulesDisabled(async (context) => {
-        const db = context.firestore();
-        await db.collection('bookings').doc('b-future').set(
-          validBookingCloudMap(MEMBER_UID, {
-            status: 'confirmed',
-            startTime: futureStart,
-            endTime: futureEnd,
-          }),
-        );
-        await db.collection('bookings').doc('b-past-complete').set(
-          validBookingCloudMap(MEMBER_UID, {
-            status: 'confirmed',
-            startTime: pastStart,
-            endTime: pastEnd,
-          }),
-        );
-        await db.collection('bookings').doc('b-past-noshow').set(
-          validBookingCloudMap(MEMBER_UID, {
-            status: 'confirmed',
-            startTime: pastStart,
-            endTime: pastEnd,
-          }),
-        );
-      });
+      await seedBooking(
+        testEnv,
+        'b-future',
+        bookingData(MEMBER_UID, {
+          status: 'confirmed',
+          startTime: futureStart,
+          endTime: futureEnd,
+        }),
+      );
+      await seedBooking(
+        testEnv,
+        'b-past-complete',
+        bookingData(MEMBER_UID, {
+          status: 'confirmed',
+          startTime: pastStart,
+          endTime: pastEnd,
+        }),
+      );
+      await seedBooking(
+        testEnv,
+        'b-past-noshow',
+        bookingData(MEMBER_UID, {
+          status: 'confirmed',
+          startTime: pastStart,
+          endTime: pastEnd,
+        }),
+      );
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertFails(
-        memberDb.collection('bookings').doc('b-future').update({ status: 'completed' }),
+        writeBooking(
+          memberDb,
+          'b-future',
+          bookingData(MEMBER_UID, {
+            status: 'completed',
+            startTime: futureStart,
+            endTime: futureEnd,
+          }),
+        ),
       );
       await assertFails(
-        memberDb.collection('bookings').doc('b-future').update({ status: 'noShow' }),
+        writeBooking(
+          memberDb,
+          'b-future',
+          bookingData(MEMBER_UID, {
+            status: 'noShow',
+            startTime: futureStart,
+            endTime: futureEnd,
+          }),
+        ),
       );
       await assertSucceeds(
-        memberDb.collection('bookings').doc('b-past-complete').update({ status: 'completed' }),
+        writeBooking(
+          memberDb,
+          'b-past-complete',
+          bookingData(MEMBER_UID, {
+            status: 'completed',
+            startTime: pastStart,
+            endTime: pastEnd,
+          }),
+        ),
       );
       await assertSucceeds(
-        memberDb.collection('bookings').doc('b-past-noshow').update({ status: 'noShow' }),
+        writeBooking(
+          memberDb,
+          'b-past-noshow',
+          bookingData(MEMBER_UID, {
+            status: 'noShow',
+            startTime: pastStart,
+            endTime: pastEnd,
+          }),
+        ),
       );
     });
 
@@ -1113,33 +1103,43 @@ describe('Firestore Security Rules', () => {
       const end = new Date(now + 120 * 60 * 1000);
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        const db = context.firestore();
-        await db.collection('settings').doc('app').set({
+        await context.firestore().collection('settings').doc('app').set({
           confirmationMode: 'approval',
         });
-        await db.collection('bookings').doc('b-app-edit').set(
-          validBookingCloudMap(MEMBER_UID, {
-            status: 'confirmed',
-            startTime: start,
-            endTime: end,
-          }),
-        );
-        await db.collection('bookings').doc('b-auto-edit').set(
-          validBookingCloudMap(MEMBER_UID, {
-            status: 'confirmed',
-            startTime: start,
-            endTime: end,
-          }),
-        );
       });
+      await seedBooking(
+        testEnv,
+        'b-app-edit',
+        bookingData(MEMBER_UID, {
+          status: 'confirmed',
+          startTime: start,
+          endTime: end,
+        }),
+      );
+      await seedBooking(
+        testEnv,
+        'b-auto-edit',
+        bookingData(MEMBER_UID, {
+          roomId: 'room-gamma',
+          status: 'confirmed',
+          startTime: start,
+          endTime: end,
+        }),
+      );
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       // Approval mode: move without pending denied
       await assertFails(
-        memberDb.collection('bookings').doc('b-app-edit').update({
-          roomId: 'room-beta',
-          status: 'confirmed',
-        }),
+        writeBooking(
+          memberDb,
+          'b-app-edit',
+          bookingData(MEMBER_UID, {
+            roomId: 'room-beta',
+            status: 'confirmed',
+            startTime: start,
+            endTime: end,
+          }),
+        ),
       );
       // Approval mode: title-only edit staying confirmed allowed
       await assertSucceeds(
@@ -1150,10 +1150,16 @@ describe('Firestore Security Rules', () => {
       );
       // Approval mode: move with pending allowed
       await assertSucceeds(
-        memberDb.collection('bookings').doc('b-app-edit').update({
-          roomId: 'room-beta',
-          status: 'pending',
-        }),
+        writeBooking(
+          memberDb,
+          'b-app-edit',
+          bookingData(MEMBER_UID, {
+            roomId: 'room-beta',
+            status: 'pending',
+            startTime: start,
+            endTime: end,
+          }),
+        ),
       );
 
       // Auto mode: move staying confirmed allowed
@@ -1163,10 +1169,16 @@ describe('Firestore Security Rules', () => {
         });
       });
       await assertSucceeds(
-        memberDb.collection('bookings').doc('b-auto-edit').update({
-          roomId: 'room-beta',
-          status: 'confirmed',
-        }),
+        writeBooking(
+          memberDb,
+          'b-auto-edit',
+          bookingData(MEMBER_UID, {
+            roomId: 'room-delta',
+            status: 'confirmed',
+            startTime: start,
+            endTime: end,
+          }),
+        ),
       );
     });
   });
