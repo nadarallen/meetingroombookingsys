@@ -877,7 +877,7 @@ describe('Room-day slot integrity (ADR 0002)', () => {
               }
 
               const nextSet = new Set([...rest, ...newForDay]);
-              if (!setsEqual(takenSet, nextSet)) {
+              if (!setsEqual(oldForDay, newForDay)) {
                 dayWrites.push({
                   ref,
                   taken: [...nextSet].sort((a, b) => a - b),
@@ -957,7 +957,7 @@ describe('Room-day slot integrity (ADR 0002)', () => {
         return runSlotTransaction(db, `b-conc-${i}`, data);
       });
       const results = await Promise.all(tasks);
-      assert.equal(results.filter((r) => r.ok).length, 10);
+      assert.deepEqual(results, Array(10).fill({ ok: true }));
     });
 
     it('5 clients for the same slot give exactly one winner and day doc equals union of live bookings', async () => {
