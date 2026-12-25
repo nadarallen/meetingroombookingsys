@@ -554,6 +554,240 @@ void main() {
       );
       expect(scripted.attempts, 8);
     });
+
+    test('same create sent twice succeeds without false conflict', () async {
+      final start = DateTime.utc(2026, 6, 15, 9, 0);
+      final end = DateTime.utc(2026, 6, 15, 10, 0);
+      final slotDay = SlotDay.of(start, end);
+      final booking = aBooking(
+        id: 'b-dup',
+        roomId: 'room-1',
+        startTime: start,
+        endTime: end,
+      );
+
+      late _ScriptedTransactionFirestore scripted;
+      scripted = _ScriptedTransactionFirestore(
+        failCount: 1,
+        onPermissionDenied: (_, db) async {
+          await FirestoreService(firestore: db, delay: noDelay)
+              .createBookingWithConflictCheck(booking);
+        },
+      );
+      final scriptedService =
+          FirestoreService(firestore: scripted, delay: noDelay);
+
+      await scriptedService.createBookingWithConflictCheck(booking);
+
+      final daySnap = await scripted
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(slotDay.day.toString())
+          .get();
+      expect(daySnap.data()?['taken'], slotDay.slots);
+    });
+
+    test('same move to another day sent twice succeeds without false conflict',
+        () async {
+      final oldStart = DateTime.utc(2026, 6, 15, 9, 0);
+      final oldEnd = DateTime.utc(2026, 6, 15, 10, 0);
+      final newStart = DateTime.utc(2026, 6, 16, 11, 0);
+      final newEnd = DateTime.utc(2026, 6, 16, 12, 0);
+      final oldDay = SlotDay.of(oldStart, oldEnd);
+      final newDay = SlotDay.of(newStart, newEnd);
+      final initial = aBooking(
+        id: 'b-move-dup',
+        roomId: 'room-1',
+        startTime: oldStart,
+        endTime: oldEnd,
+      );
+      final moved = initial.copyWith(startTime: newStart, endTime: newEnd);
+
+      late _ScriptedTransactionFirestore scripted;
+      scripted = _ScriptedTransactionFirestore(
+        failCount: 1,
+        onPermissionDenied: (_, db) async {
+          await FirestoreService(firestore: db, delay: noDelay)
+              .updateBookingWithConflictCheck(moved);
+        },
+      );
+      final scriptedService =
+          FirestoreService(firestore: scripted, delay: noDelay);
+      await scriptedService.createBookingWithConflictCheck(initial);
+
+      await scriptedService.updateBookingWithConflictCheck(moved);
+
+      final oldDaySnap = await scripted
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(oldDay.day.toString())
+          .get();
+      final newDaySnap = await scripted
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(newDay.day.toString())
+          .get();
+      expect(oldDaySnap.data()?['taken'], isEmpty);
+      expect(newDaySnap.data()?['taken'], newDay.slots);
+    });
+
+    test('day document seeded with doubles allows create and stores ints',
+        () async {
+      final start = DateTime.utc(2026, 6, 15, 2, 0);
+      final end = DateTime.utc(2026, 6, 15, 3, 0);
+      final slotDay = SlotDay.of(start, end);
+      await firestore
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(slotDay.day.toString())
+          .set({
+        'taken': [0.0, 1.0],
+      });
+
+      await service.createBookingWithConflictCheck(
+        aBooking(
+          id: 'b-dbl',
+          roomId: 'room-1',
+          startTime: start,
+          endTime: end,
+        ),
+      );
+
+      final dayDoc = await getDayDoc('room-1', slotDay.day);
+      final taken = dayDoc?['taken'] as List<dynamic>;
+      expect(taken, [0, 1, ...slotDay.slots]);
+      expect(taken.every((e) => e is int), isTrue);
+    });
+
+    test('cancelling booking without status releases its slots', () async {
+      final start = DateTime.utc(2026, 6, 15, 9, 0);
+      final end = DateTime.utc(2026, 6, 15, 10, 0);
+      final slotDay = SlotDay.of(start, end);
+      await firestore.collection('bookings').doc('b-nostatus').set({
+        'roomId': 'room-1',
+        'userId': 'user-1',
+        'startTime': start,
+        'endTime': end,
+        'day': slotDay.day,
+        'slots': slotDay.slots,
+      });
+      await firestore
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(slotDay.day.toString())
+          .set({'taken': slotDay.slots});
+
+      await service.updateBookingStatus('b-nostatus', BookingStatus.cancelled);
+
+      final dayDoc = await getDayDoc('room-1', slotDay.day);
+      expect(dayDoc?['taken'], isEmpty);
+    });
+
+    test('cancelling already cancelled booking completes without writing',
+        () async {
+      final start = DateTime.utc(2026, 6, 15, 9, 0);
+      final end = DateTime.utc(2026, 6, 15, 10, 0);
+      final originalUpdatedAt = DateTime.utc(2026, 6, 15, 8, 0);
+      await firestore.collection('bookings').doc('b-already-cancelled').set({
+        'roomId': 'room-1',
+        'userId': 'user-1',
+        'startTime': start,
+        'endTime': end,
+        'status': BookingStatus.cancelled.name,
+        'updatedAt': originalUpdatedAt,
+      });
+
+      await service.updateBookingStatus(
+        'b-already-cancelled',
+        BookingStatus.cancelled,
+        updatedAt: DateTime.utc(2026, 6, 15, 12, 0),
+      );
+
+      final snap = await firestore
+          .collection('bookings')
+          .doc('b-already-cancelled')
+          .get();
+      expect(
+        (snap.data()?['updatedAt'] as Timestamp).toDate().toUtc(),
+        originalUpdatedAt,
+      );
+    });
+
+    test('title edit when day document lost slots leaves day document alone',
+        () async {
+      final start = DateTime.utc(2026, 6, 15, 9, 0);
+      final end = DateTime.utc(2026, 6, 15, 10, 0);
+      final slotDay = SlotDay.of(start, end);
+      final booking = aBooking(
+        id: 'b-title-only',
+        roomId: 'room-1',
+        title: 'Old Title',
+        startTime: start,
+        endTime: end,
+      );
+      await service.createBookingWithConflictCheck(booking);
+      await firestore
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(slotDay.day.toString())
+          .set({'taken': <int>[], 'marker': 'untouched'});
+
+      await service.updateBookingWithConflictCheck(
+        booking.copyWith(title: 'New Title'),
+      );
+
+      final bookingSnap =
+          await firestore.collection('bookings').doc('b-title-only').get();
+      expect(bookingSnap.data()?['title'], 'New Title');
+      final dayDoc = await getDayDoc('room-1', slotDay.day);
+      expect(dayDoc?['taken'], isEmpty);
+      expect(dayDoc?['marker'], 'untouched');
+    });
+
+    test(
+        'fetchBookings and listenToBookings tolerate bad optional fields and skip bad docs',
+        () async {
+      final start = DateTime.utc(2026, 6, 15, 9, 0);
+      final end = DateTime.utc(2026, 6, 15, 10, 0);
+      await firestore.collection('bookings').doc('b-num-title').set({
+        'roomId': 'room-1',
+        'userId': 'user-1',
+        'startTime': start,
+        'endTime': end,
+        'title': 123,
+      });
+      await firestore.collection('bookings').doc('b-bad-room').set({
+        'roomId': 5,
+        'userId': 'user-1',
+        'startTime': start,
+        'endTime': end,
+      });
+
+      final fetched = await service.fetchBookings();
+      expect(fetched.map((b) => b.id), ['b-num-title']);
+      expect(fetched.single.title, isNull);
+
+      final streamed = await service.listenToBookings().first;
+      expect(streamed.map((b) => b.id), ['b-num-title']);
+      expect(streamed.single.title, isNull);
+    });
+
+    test('fetchUsers tolerates numeric department as null', () async {
+      await firestore.collection('users').doc('u-num-dept').set({
+        'email': 'asha@example.com',
+        'department': 42,
+      });
+
+      final users = await service.fetchUsers();
+      expect(users.map((u) => u.id), ['u-num-dept']);
+      expect(users.single.department, isNull);
+    });
   });
 
   group('settings', () {

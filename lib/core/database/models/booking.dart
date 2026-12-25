@@ -190,15 +190,23 @@ class Booking {
       userId: map['userId'] as String,
       startTime: _fromTimestamp(map['startTime']),
       endTime: _fromTimestamp(map['endTime']),
-      status: bookingStatusFromString(map['status'] as String? ?? 'pending'),
-      title: map['title'] as String?,
-      notes: map['notes'] as String?,
+      status: bookingStatusFromString(
+        map['status'] is String ? map['status'] as String : 'pending',
+      ),
+      title: map['title'] is String ? map['title'] as String : null,
+      notes: map['notes'] is String ? map['notes'] as String : null,
       createdAt: _fromTimestamp(map['createdAt']),
       updatedAt: _fromTimestamp(map['updatedAt']),
-      metadata: (map['metadata'] as Map<String, dynamic>?) ?? const {},
-      syncStatus: map['syncStatus'] as String? ?? SyncStatus.synced,
-      noShowRiskScore: map['noShowRiskScore'] as int?,
-      checkedIn: map['checkedIn'] as bool?,
+      metadata: map['metadata'] is Map
+          ? Map<String, dynamic>.from(map['metadata'] as Map)
+          : const {},
+      syncStatus: map['syncStatus'] is String
+          ? map['syncStatus'] as String
+          : SyncStatus.synced,
+      noShowRiskScore: map['noShowRiskScore'] is num
+          ? (map['noShowRiskScore'] as num).toInt()
+          : null,
+      checkedIn: map['checkedIn'] is bool ? map['checkedIn'] as bool : null,
     );
   }
 

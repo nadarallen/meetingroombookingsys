@@ -98,18 +98,24 @@ class AppUser {
   }
 
   factory AppUser.fromCloudMap(String id, Map<String, dynamic> map) {
-    final role = (map['role'] as String?) ?? 'member';
+    final role = map['role'] is String ? map['role'] as String : 'member';
     return AppUser(
       id: id,
-      email: map['email'] as String? ?? '',
-      displayName:
-          (map['fullName'] as String?) ?? (map['displayName'] as String?),
-      department: map['department'] as String?,
-      photoUrl: map['photoUrl'] as String?,
+      email: map['email'] is String ? map['email'] as String : '',
+      displayName: map['fullName'] is String
+          ? map['fullName'] as String
+          : (map['displayName'] is String
+              ? map['displayName'] as String
+              : null),
+      department:
+          map['department'] is String ? map['department'] as String : null,
+      photoUrl: map['photoUrl'] is String ? map['photoUrl'] as String : null,
       role: role,
       createdAt: _fromTimestamp(map['createdAt']),
       updatedAt: _fromTimestamp(map['updatedAt']),
-      isActive: (map['isActive'] as bool?) ?? (map['active'] as bool?) ?? true,
+      isActive: map['isActive'] is bool
+          ? map['isActive'] as bool
+          : (map['active'] is bool ? map['active'] as bool : true),
       isAdmin: role == 'admin',
     );
   }

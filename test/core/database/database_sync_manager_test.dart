@@ -1405,5 +1405,117 @@ void main() {
       expect((await localDb.getBookingById('b-off-move'))?.status,
           BookingStatus.pending);
     });
+
+    test('same create sent twice via pushPendingChanges marks local row synced',
+        () async {
+      late DatabaseSyncManager scriptedSync;
+      final scriptedDb = _ScriptedTransactionFirestore(
+        failCount: 1,
+        onPermissionDenied: (_, __) async {
+          await scriptedSync.pushPendingChanges();
+        },
+      );
+      final scriptedRemote = FirestoreService(
+        firestore: scriptedDb,
+        delay: (_) async {},
+      );
+      scriptedSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: scriptedRemote,
+        clock: () => testNow,
+      );
+      addTearDown(scriptedSync.dispose);
+
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+      final booking = aBooking(
+        id: 'b-dup-sync',
+        roomId: 'room-1',
+        userId: 'user-1',
+        startTime: DateTime(2026, 6, 15, 9, 0),
+        endTime: DateTime(2026, 6, 15, 10, 0),
+      );
+
+      await scriptedSync.createBooking(booking);
+
+      final local = await localDb.getBookingById('b-dup-sync');
+      expect(local?.syncStatus, SyncStatus.synced);
+    });
   });
+}
+
+class _ReadOnlyTransaction implements Transaction {
+  _ReadOnlyTransaction(this._inner);
+  final Transaction _inner;
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) =>
+      _inner.get(documentReference);
+
+  @override
+  Transaction delete(DocumentReference<Object?> documentReference) => this;
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) =>
+      this;
+
+  @override
+  Transaction update(
+    DocumentReference<Object?> documentReference,
+    Map<Object, Object?> data,
+  ) =>
+      this;
+}
+
+class _ScriptedTransactionFirestore extends FakeFirebaseFirestore {
+  _ScriptedTransactionFirestore({
+    required this.failCount,
+    this.onPermissionDenied,
+  });
+
+  final int failCount;
+  final Future<void> Function(int attempt, FakeFirebaseFirestore db)?
+      onPermissionDenied;
+  int attempts = 0;
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    attempts++;
+    if (attempts <= failCount) {
+      try {
+        await super.runTransaction(
+          (tx) async {
+            await transactionHandler(_ReadOnlyTransaction(tx));
+            throw FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+            );
+          },
+          timeout: timeout,
+          maxAttempts: maxAttempts,
+        );
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow;
+        if (onPermissionDenied != null) {
+          await onPermissionDenied!(attempts, this);
+        }
+        rethrow;
+      }
+    }
+    return super.runTransaction(
+      transactionHandler,
+      timeout: timeout,
+      maxAttempts: maxAttempts,
+    );
+  }
 }

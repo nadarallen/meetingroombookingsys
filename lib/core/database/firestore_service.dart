@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import 'models/amenity.dart';
 import 'models/app_settings.dart';
@@ -62,11 +63,12 @@ class FirestoreService {
       status == BookingStatus.pending.name ||
       status == BookingStatus.confirmed.name;
 
-  static bool _isTerminalStatus(String? status) =>
-      status == BookingStatus.cancelled.name ||
-      status == BookingStatus.rejected.name ||
-      status == BookingStatus.completed.name ||
-      status == BookingStatus.noShow.name;
+  static bool _isTerminalStatus(Object? status) =>
+      status is String &&
+      (status == BookingStatus.cancelled.name ||
+          status == BookingStatus.rejected.name ||
+          status == BookingStatus.completed.name ||
+          status == BookingStatus.noShow.name);
 
   // ---- Settings ----
   Future<AppSettings> fetchAppSettings() async {
@@ -97,9 +99,7 @@ class FirestoreService {
 
   Future<List<AppUser>> fetchUsers() async {
     final snapshot = await _usersCollection.get();
-    return snapshot.docs
-        .map((doc) => AppUser.fromCloudMap(doc.id, doc.data()))
-        .toList();
+    return _parseDocs(snapshot.docs, AppUser.fromCloudMap);
   }
 
   Future<List<Booking>> fetchBookings({String? roomId}) async {
@@ -108,9 +108,7 @@ class FirestoreService {
       query = query.where('roomId', isEqualTo: roomId);
     }
     final snapshot = await query.get();
-    return snapshot.docs
-        .map((doc) => Booking.fromCloudMap(doc.id, doc.data()))
-        .toList();
+    return _parseDocs(snapshot.docs, Booking.fromCloudMap);
   }
 
   // ---- Upserts ----
@@ -214,6 +212,7 @@ class FirestoreService {
       bookingId: bookingId,
       requireExisting: true,
       keepExistingSlotsIfHeld: _holdsSlots(status),
+      skipIfStatusAlready: _isTerminalStatus(status.name) ? status.name : null,
       newSlots: const {},
       writeBooking: (tx) {
         tx.update(_bookingsCollection.doc(bookingId), updates);
@@ -248,6 +247,7 @@ class FirestoreService {
     bool rejectRevival = false,
     bool requireExisting = false,
     bool keepExistingSlotsIfHeld = false,
+    String? skipIfStatusAlready,
     String? newRoomId,
     int? newDay,
     Set<int> newSlots = const {},
@@ -273,7 +273,11 @@ class FirestoreService {
           }
 
           final data = bookingSnap.data();
-          if (rejectRevival && _isTerminalStatus(data?['status'] as String?)) {
+          if (skipIfStatusAlready != null &&
+              data?['status'] == skipIfStatusAlready) {
+            return;
+          }
+          if (rejectRevival && _isTerminalStatus(data?['status'])) {
             throw BookingCancelledException();
           }
 
@@ -303,8 +307,7 @@ class FirestoreService {
           for (final key in affectedKeys) {
             final ref = _dayRef(key.roomId, key.day);
             final daySnap = await transaction.get(ref);
-            final rawTaken = daySnap.data()?['taken'] as List?;
-            final readList = rawTaken?.cast<int>().toList();
+            final readList = _intList(daySnap.data()?['taken']);
             readDayRefs[key] = (ref: ref, taken: readList);
 
             final takenSet = readList?.toSet() ?? <int>{};
@@ -325,7 +328,7 @@ class FirestoreService {
             }
 
             final updated = rest.union(newForDay).toList()..sort();
-            if (!_setEquals(takenSet, rest.union(newForDay))) {
+            if (!_setEquals(oldForDay, newForDay)) {
               dayWrites[ref] = updated;
             }
           }
@@ -342,14 +345,27 @@ class FirestoreService {
       } on FirebaseException catch (e) {
         if (e.code != 'permission-denied') rethrow;
 
+        // The same booking may have been sent twice, so its own slots are not a conflict.
+        final serverHeld = _extractHeldSlots(
+          (await bookingRef.get(const GetOptions(source: Source.server)))
+              .data(),
+        );
+        attemptOldRoomId = serverHeld.roomId;
+        attemptOldDay = serverHeld.day;
+        attemptOldSlots = serverHeld.slots;
+        if (keepExistingSlotsIfHeld) {
+          attemptNewRoomId = serverHeld.roomId;
+          attemptNewDay = serverHeld.day;
+          attemptNewSlots = serverHeld.slots;
+        }
+
         var anyDayChanged = false;
         for (final entry in readDayRefs.entries) {
           final key = entry.key;
           final serverSnap = await entry.value.ref.get(
             const GetOptions(source: Source.server),
           );
-          final serverList =
-              (serverSnap.data()?['taken'] as List?)?.cast<int>().toList();
+          final serverList = _intList(serverSnap.data()?['taken']);
           final serverSet = serverList?.toSet() ?? <int>{};
 
           final oldForDay =
@@ -398,16 +414,46 @@ class FirestoreService {
   static ({String roomId, int day, Set<int> slots}) _extractHeldSlots(
     Map<String, dynamic>? data,
   ) {
-    if (data == null || !_holdsStatusString(data['status'] as String?)) {
+    if (data == null) {
+      return (roomId: '', day: 0, slots: const {});
+    }
+    final rawStatus = data['status'];
+    final status = rawStatus == null
+        ? BookingStatus.pending.name
+        : (rawStatus is String ? rawStatus : null);
+    if (!_holdsStatusString(status)) {
       return (roomId: '', day: 0, slots: const {});
     }
     final roomId = data['roomId'];
     final day = data['day'];
-    final slots = data['slots'];
-    if (roomId is! String || day is! int || slots is! List) {
+    final slots = _intList(data['slots']);
+    if (roomId is! String || day is! int || slots == null) {
       return (roomId: '', day: 0, slots: const {});
     }
-    return (roomId: roomId, day: day, slots: slots.cast<int>().toSet());
+    return (roomId: roomId, day: day, slots: slots.toSet());
+  }
+
+  static List<int>? _intList(Object? raw) {
+    if (raw is! List) return null;
+    return [
+      for (final item in raw)
+        if (item is num) item.toInt(),
+    ];
+  }
+
+  static List<T> _parseDocs<T>(
+    Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    T Function(String id, Map<String, dynamic> data) fromCloudMap,
+  ) {
+    final result = <T>[];
+    for (final doc in docs) {
+      try {
+        result.add(fromCloudMap(doc.id, doc.data()));
+      } catch (_) {
+        debugPrint('Skipping unparseable document: ${doc.id}');
+      }
+    }
+    return result;
   }
 
   static bool _setEquals(Set<int> a, Set<int> b) =>
@@ -435,9 +481,7 @@ class FirestoreService {
       query = query.where('roomId', isEqualTo: roomId);
     }
     return query.snapshots().map(
-          (snapshot) => snapshot.docs
-              .map((doc) => Booking.fromCloudMap(doc.id, doc.data()))
-              .toList(),
+          (snapshot) => _parseDocs(snapshot.docs, Booking.fromCloudMap),
         );
   }
 
