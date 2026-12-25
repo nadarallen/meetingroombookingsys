@@ -411,8 +411,7 @@ class DatabaseSyncManager {
 
     final hasLocalConflict = await localDatabase.hasBookingConflict(booking);
     if (hasLocalConflict) {
-      throw BookingConflictException(
-          'Room already booked for the selected slot.');
+      throw BookingConflictException(roomAlreadyBookedMessage);
     }
 
     final pending = booking.copyWith(
@@ -475,8 +474,7 @@ class DatabaseSyncManager {
     final hasLocalConflict = await localDatabase.hasBookingConflict(booking,
         excludeBookingId: booking.id);
     if (hasLocalConflict) {
-      throw BookingConflictException(
-          'Room already booked for the selected slot.');
+      throw BookingConflictException(roomAlreadyBookedMessage);
     }
 
     final nextOp = existing?.pendingOp == PendingOp.create

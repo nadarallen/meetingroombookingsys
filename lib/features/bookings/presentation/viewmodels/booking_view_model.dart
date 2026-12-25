@@ -294,7 +294,8 @@ class BookingViewModel extends ChangeNotifier {
       return false;
     }
     _error = null;
-    _infoMessage = 'Saved offline, will sync';
+    _infoMessage =
+        "Saved on this device. It will sync when you're back online.";
     _onOfflineSave?.call();
     await load(roomId: reloadRoomId);
     return true;

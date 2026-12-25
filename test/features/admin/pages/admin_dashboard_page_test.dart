@@ -14,6 +14,7 @@ import 'package:meeting_room_booking/features/admin/presentation/pages/user_mana
 import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../helpers/screen.dart';
 import '../../../helpers/test_helpers.dart';
 
 /// Opens the action menu on [name]'s card. A snackbar from the previous step
@@ -271,6 +272,30 @@ void main() {
       'admin',
     );
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('settings tab fits a small phone at text scale $scale',
+        (tester) async {
+      useSmallPhone(tester, textScale: scale);
+      createFixtures();
+      await pumpWithProviders(
+        tester,
+        const AdminDashboardPage(initialTab: AdminDashboardPage.settingsTab),
+        authViewModel: authVm,
+        localDatabase: localDb,
+        firestoreService: remoteService,
+        syncManager: syncManager,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Booking policy'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final open = find.widgetWithText(TextFormField, 'Open hour (0-23)');
+      final close = find.widgetWithText(TextFormField, 'Close hour (1-24)');
+      expect(tester.getTopLeft(close).dy,
+          greaterThan(tester.getBottomLeft(open).dy));
+    });
+  }
 
   testWidgets('settings tab loads and saves settings/app round trip',
       (tester) async {

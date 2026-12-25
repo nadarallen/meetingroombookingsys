@@ -161,7 +161,7 @@ void main() {
       router.go('/admin/settings');
       await tester.pumpAndSettle();
       expect(find.byType(AdminDashboardPage), findsOneWidget);
-      expect(find.text('Booking Policy (settings/app)'), findsOneWidget);
+      expect(find.text('Booking policy'), findsOneWidget);
     });
 
     testWidgets('live role demotion redirects admin out of /admin',
@@ -197,7 +197,7 @@ void main() {
       ('Dashboard', 'System Overview'),
       ('User Management', 'No users found'),
       ('Analytics', 'Export CSV'),
-      ('System Settings', 'Booking Policy (settings/app)'),
+      ('System Settings', 'Booking policy'),
     ]) {
       testWidgets('admin home tile "$tile" opens its dashboard tab',
           (tester) async {

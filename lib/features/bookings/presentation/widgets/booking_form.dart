@@ -18,6 +18,66 @@ typedef BookingSubmit = Future<void> Function(
   String? notes,
 );
 
+/// Returns the default `(start, end)` window for a new booking at [now]
+/// within [settings] business hours and maximum booking length.
+({DateTime start, DateTime end}) defaultBookingWindow(
+  DateTime now,
+  AppSettings settings,
+) {
+  final localNow = now.toLocal();
+  final rounded = roundUpToQuarter(localNow);
+  final todayOpen = DateTime(
+    localNow.year,
+    localNow.month,
+    localNow.day,
+    settings.businessStartHour,
+  );
+  final todayClose = DateTime(
+    localNow.year,
+    localNow.month,
+    localNow.day,
+    settings.businessEndHour,
+  );
+  final businessMinutes = todayClose.difference(todayOpen).inMinutes;
+  final defaultMinutes = [
+    60,
+    if (businessMinutes > 0) businessMinutes,
+    settings.maxBookingMinutes,
+  ].reduce((a, b) => a < b ? a : b);
+  final duration = Duration(minutes: defaultMinutes);
+
+  final candidateEnd = rounded.add(duration);
+  final roundedDayOpen = DateTime(
+    rounded.year,
+    rounded.month,
+    rounded.day,
+    settings.businessStartHour,
+  );
+  final roundedDayClose = DateTime(
+    rounded.year,
+    rounded.month,
+    rounded.day,
+    settings.businessEndHour,
+  );
+
+  if (!rounded.isBefore(roundedDayOpen) &&
+      !candidateEnd.isAfter(roundedDayClose)) {
+    return (start: rounded, end: candidateEnd);
+  }
+
+  if (rounded.isBefore(todayOpen)) {
+    return (start: todayOpen, end: todayOpen.add(duration));
+  }
+
+  final nextOpen = DateTime(
+    localNow.year,
+    localNow.month,
+    localNow.day + 1,
+    settings.businessStartHour,
+  );
+  return (start: nextOpen, end: nextOpen.add(duration));
+}
+
 /// The one form for creating and editing a booking.
 class BookingForm extends StatefulWidget {
   const BookingForm({
@@ -79,9 +139,16 @@ class _BookingFormState extends State<BookingForm> {
     for (final room in widget.rooms) {
       if (room.id == wanted) _room = room;
     }
-    if (booking == null) _room ??= widget.rooms.firstOrNull;
-    _start = booking?.startTime ?? roundUpToQuarter(widget.clock());
-    _end = booking?.endTime ?? _start.add(const Duration(hours: 1));
+    if (booking == null) {
+      _room ??= widget.rooms.firstOrNull;
+      final defaults =
+          defaultBookingWindow(widget.clock(), _readSettings(context));
+      _start = defaults.start;
+      _end = defaults.end;
+    } else {
+      _start = booking.startTime;
+      _end = booking.endTime;
+    }
     _checkAvailability();
   }
 
@@ -295,13 +362,15 @@ class _BookingFormState extends State<BookingForm> {
                 Text('Duration', style: theme.textTheme.titleSmall),
                 Wrap(
                   spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
                   children: [
                     for (final minutes in BookingForm.presets)
                       ChoiceChip(
                         label: Text('$minutes min'),
                         materialTapTargetSize: MaterialTapTargetSize.padded,
                         selected: _end.difference(_start).inMinutes == minutes,
-                        onSelected: enabled
+                        onSelected: enabled &&
+                                minutes <= settings.maxBookingMinutes
                             ? (_) => _update(() =>
                                 _end = _start.add(Duration(minutes: minutes)))
                             : null,
@@ -321,14 +390,19 @@ class _BookingFormState extends State<BookingForm> {
                     !_startInPast &&
                     _end.isAfter(_start)) ...[
                   const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    validationError,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      validationError,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
                     ),
                   ),
                 ],
-                if (_available != null && room != null) ...[
+                if (validationError == null &&
+                    _available != null &&
+                    room != null) ...[
                   const SizedBox(height: AppSpacing.sm),
                   _Availability(room: room, available: _available!),
                 ],

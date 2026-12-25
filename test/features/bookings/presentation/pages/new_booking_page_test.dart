@@ -100,7 +100,7 @@ void main() {
     expect(find.text('End time must be after start time.'), findsOneWidget);
   });
 
-  testWidgets('offline submit shows "Saved offline, will sync" snackbar',
+  testWidgets('offline submit shows the saved-on-this-device snackbar',
       (tester) async {
     when(() => syncManager.createBooking(any())).thenThrow(
       FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
@@ -136,6 +136,9 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('Saved offline, will sync'), findsOneWidget);
+    expect(
+        find.text(
+            "Saved on this device. It will sync when you're back online."),
+        findsOneWidget);
   });
 }

@@ -123,7 +123,7 @@ void main() {
       );
 
       expect(ok, isFalse);
-      expect(viewModel.error, 'Room already booked for the selected slot.');
+      expect(viewModel.error, roomAlreadyBookedMessage);
     });
 
     test('createBooking without user returns false', () async {
@@ -226,7 +226,7 @@ void main() {
         ),
         isFalse,
       );
-      expect(viewModel.error, 'Room already booked for the selected slot.');
+      expect(viewModel.error, roomAlreadyBookedMessage);
 
       // Valid update succeeds and refreshes.
       expect(
@@ -260,7 +260,7 @@ void main() {
     });
 
     test(
-        'offline save reports "Saved offline, will sync" for create, update and cancel',
+        'offline save says it was saved on this device for create, update and cancel',
         () async {
       final mockRemote = _MockFirestoreService();
       final offline =
@@ -298,7 +298,8 @@ void main() {
       );
       expect(created, isTrue);
       expect(offlineVm.error, isNull);
-      expect(offlineVm.infoMessage, 'Saved offline, will sync');
+      expect(offlineVm.infoMessage,
+          "Saved on this device. It will sync when you're back online.");
       expect(offlineCallbackCount, 1);
 
       final id = offlineVm.bookings.single.id;
@@ -310,12 +311,14 @@ void main() {
         title: 'Offline Updated',
       );
       expect(updated, isTrue);
-      expect(offlineVm.infoMessage, 'Saved offline, will sync');
+      expect(offlineVm.infoMessage,
+          "Saved on this device. It will sync when you're back online.");
       expect(offlineCallbackCount, 2);
 
       final cancelled = await offlineVm.cancelBooking(id);
       expect(cancelled, isTrue);
-      expect(offlineVm.infoMessage, 'Saved offline, will sync');
+      expect(offlineVm.infoMessage,
+          "Saved on this device. It will sync when you're back online.");
       expect(offlineCallbackCount, 3);
     });
 

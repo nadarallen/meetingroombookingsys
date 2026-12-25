@@ -51,7 +51,10 @@ void main() {
         settings: settings,
         now: now,
       );
-      expect(result, 'Bookings cannot cross midnight.');
+      expect(
+        result,
+        'A booking must end by midnight. Start earlier or make it shorter.',
+      );
     });
 
     test('rejects unaligned booking exceeding maxBookingMinutes in whole slots',
@@ -76,7 +79,7 @@ void main() {
       );
       expect(
         result,
-        'Bookings cannot exceed 60 minutes, counted in whole 15-minute slots.',
+        'Bookings can be up to 60 minutes, counted in whole 15-minute slots. Choose a shorter time.',
       );
     });
   });

@@ -471,6 +471,11 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Acceptance: `A-ALL` + `A-RULES`, each restored or new refusal test fails when its rule is removed, then a re-review.
 - Later (not in M6): own message and retry for `aborted`; business hours in site time; cancelling while the create is in flight; clearer message when the maximum length was lowered; drop the unused `roomId, startTime, endTime` index.
 
+### [x] M6-11 Screen-check fixes
+- Files (owned): `admin_dashboard_page.dart`, `booking_form.dart`, `booking_view_model.dart`, `booking_validator.dart`, message text in `lib/core/database/`, their tests, `tool/readme_screenshots_test.dart`, `docs/media/booking-form.png`.
+- Behaviour: findings 1 to 8 and 10 of `docs/progress/reviews/m6-ui.md`: settings fields fit at 200% text, a new booking starts inside business hours, one message at a time, and errors say what to do next.
+- Acceptance: `A-ALL`, in India time and UTC.
+
 ---
 
 ## Task dependency order and owner roles

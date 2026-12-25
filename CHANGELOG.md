@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Local SQLite schema v6 outbox for queued creates, updates, status changes, and deletes, with retry on sign-in, app resume, and backoff.
 
 ### Changed
+- New bookings start at the next time inside business hours, booking errors say what to do next, and the admin settings fit small screens and large text.
 - Slots are always 15 minutes; the slot-size setting is gone. A booking can't cross midnight.
 - Removed the broken "Make Admin" (`isAdmin`) control; admin role changes now update `users/{uid}.role` directly with a last-admin guard.
 - Labelled the admin broadcast screen as simulated.

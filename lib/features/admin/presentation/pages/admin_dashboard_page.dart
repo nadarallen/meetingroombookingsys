@@ -1475,7 +1475,7 @@ class _SettingsTabState extends State<_SettingsTab> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Booking Policy (settings/app)',
+              'Booking policy',
               style: Theme.of(context)
                   .textTheme
                   .titleLarge
@@ -1484,6 +1484,8 @@ class _SettingsTabState extends State<_SettingsTab> {
             const SizedBox(height: 16),
             DropdownButtonFormField<ConfirmationMode>(
               initialValue: _confirmationMode,
+              isExpanded: true,
+              itemHeight: null,
               decoration: const InputDecoration(
                 labelText: 'Confirmation mode',
                 border: OutlineInputBorder(),
@@ -1509,93 +1511,71 @@ class _SettingsTabState extends State<_SettingsTab> {
               },
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _startHourController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Open hour (0-23)',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => _intValidator(v, 0, 23, 'Open hour'),
-                  ),
+            _FieldPair(
+              first: TextFormField(
+                controller: _startHourController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Open hour (0-23)',
+                  border: OutlineInputBorder(),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _endHourController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Close hour (1-24)',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => _intValidator(v, 1, 24, 'Close hour'),
-                  ),
+                validator: (v) => _intValidator(v, 0, 23, 'Open hour'),
+              ),
+              second: TextFormField(
+                controller: _endHourController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Close hour (1-24)',
+                  border: OutlineInputBorder(),
                 ),
-              ],
+                validator: (v) => _intValidator(v, 1, 24, 'Close hour'),
+              ),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _maxMinutesController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Max booking (min)',
-                      helperText:
-                          'Counted in 15-minute slots. Applies to admins too.',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) =>
-                        _intValidator(v, 15, 1440, 'Max booking minutes'),
-                  ),
+            _FieldPair(
+              first: TextFormField(
+                controller: _maxMinutesController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Max booking (min)',
+                  helperText:
+                      'Counted in 15-minute slots. Applies to admins too.',
+                  helperMaxLines: 3,
+                  border: OutlineInputBorder(),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _horizonDaysController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Booking horizon (days)',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) =>
-                        _intValidator(v, 1, 365, 'Booking horizon'),
-                  ),
+                validator: (v) =>
+                    _intValidator(v, 15, 1440, 'Max booking minutes'),
+              ),
+              second: TextFormField(
+                controller: _horizonDaysController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Booking horizon (days)',
+                  border: OutlineInputBorder(),
                 ),
-              ],
+                validator: (v) => _intValidator(v, 1, 365, 'Booking horizon'),
+              ),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _checkInWindowController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Check-in window (min)',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) =>
-                        _intValidator(v, 5, 60, 'Check-in window'),
-                  ),
+            _FieldPair(
+              first: TextFormField(
+                controller: _checkInWindowController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Check-in window (min)',
+                  border: OutlineInputBorder(),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _reminderController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Reminder lead (min)',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => _intValidator(v, 5, 120, 'Reminder lead'),
-                  ),
+                validator: (v) => _intValidator(v, 5, 60, 'Check-in window'),
+              ),
+              second: TextFormField(
+                controller: _reminderController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Reminder lead (min)',
+                  border: OutlineInputBorder(),
                 ),
-              ],
+                validator: (v) => _intValidator(v, 5, 120, 'Reminder lead'),
+              ),
             ),
             const SizedBox(height: 20),
             ElevatedButton.icon(
@@ -1641,6 +1621,40 @@ class _SettingsTabState extends State<_SettingsTab> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _FieldPair extends StatelessWidget {
+  const _FieldPair({required this.first, required this.second});
+
+  final Widget first;
+  final Widget second;
+
+  @override
+  Widget build(BuildContext context) {
+    final stackVertically = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (stackVertically || constraints.maxWidth < 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              first,
+              const SizedBox(height: 12),
+              second,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: first),
+            const SizedBox(width: 12),
+            Expanded(child: second),
+          ],
+        );
+      },
     );
   }
 }

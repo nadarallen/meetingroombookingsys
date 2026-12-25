@@ -75,7 +75,8 @@ void main() {
 
   testWidgets('long room name fits 360dp at 200% text', (tester) async {
     useSmallPhone(tester, textScale: 2);
-    await pump(tester, const NewBookingPage(), database(), _MockSyncManager());
+    await pump(tester, NewBookingPage(clock: () => DateTime(2030, 1, 1, 10)),
+        database(), _MockSyncManager());
 
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('Create Booking'));
@@ -84,8 +85,12 @@ void main() {
 
   testWidgets('presets set the end and the room id preselects', (tester) async {
     useSmallPhone(tester);
-    await pump(tester, const NewBookingPage(initialRoomId: 'room-2'),
-        database(), _MockSyncManager());
+    await pump(
+        tester,
+        NewBookingPage(
+            initialRoomId: 'room-2', clock: () => DateTime(2030, 1, 1, 10)),
+        database(),
+        _MockSyncManager());
 
     expect(find.textContaining('1 person'), findsOneWidget);
     for (final minutes in BookingForm.presets) {
@@ -100,8 +105,12 @@ void main() {
 
   testWidgets('a taken slot is shown inline', (tester) async {
     useSmallPhone(tester);
-    await pump(tester, const NewBookingPage(initialRoomId: 'room-2'),
-        database(conflict: true), _MockSyncManager());
+    await pump(
+        tester,
+        NewBookingPage(
+            initialRoomId: 'room-2', clock: () => DateTime(2030, 1, 1, 10)),
+        database(conflict: true),
+        _MockSyncManager());
 
     expect(find.text('Huddle is already booked at this time'), findsOneWidget);
   });
@@ -248,7 +257,7 @@ void main() {
     when(() => sync.appSettings).thenReturn(const AppSettings(
       businessStartHour: 9,
       businessEndHour: 17,
-      maxBookingMinutes: 30,
+      maxBookingMinutes: 60,
       bookingHorizonDays: 7,
     ));
     await pump(
@@ -266,7 +275,135 @@ void main() {
       sync,
     );
 
-    // Default duration is 60 min, which exceeds maxBookingMinutes: 30.
+    expect(find.textContaining('30 minutes'), findsNothing);
+
+    // An admin lowers the limit while the form is open.
+    when(() => sync.appSettings).thenReturn(const AppSettings(
+      businessStartHour: 9,
+      businessEndHour: 17,
+      maxBookingMinutes: 30,
+      bookingHorizonDays: 7,
+    ));
+    await tester.tap(find.widgetWithText(ChoiceChip, '60 min'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('30 minutes'), findsOneWidget);
+  });
+
+  group('defaultBookingWindow', () {
+    const settings = AppSettings(
+      businessStartHour: 8,
+      businessEndHour: 18,
+      maxBookingMinutes: 120,
+      bookingHorizonDays: 30,
+    );
+
+    test('uses roundUpToQuarter when start and +1h are inside business hours',
+        () {
+      final result =
+          defaultBookingWindow(DateTime(2026, 6, 15, 10, 5), settings);
+      expect(result.start, DateTime(2026, 6, 15, 10, 15));
+      expect(result.end, DateTime(2026, 6, 15, 11, 15));
+    });
+
+    test('uses today opening time when before opening', () {
+      final result =
+          defaultBookingWindow(DateTime(2026, 6, 15, 6, 10), settings);
+      expect(result.start, DateTime(2026, 6, 15, 8, 0));
+      expect(result.end, DateTime(2026, 6, 15, 9, 0));
+    });
+
+    test('uses next day opening time when after closing', () {
+      final result =
+          defaultBookingWindow(DateTime(2026, 6, 15, 18, 10), settings);
+      expect(result.start, DateTime(2026, 6, 16, 8, 0));
+      expect(result.end, DateTime(2026, 6, 16, 9, 0));
+    });
+
+    test('uses next day opening time when in last hour before closing', () {
+      final result =
+          defaultBookingWindow(DateTime(2026, 6, 15, 17, 10), settings);
+      expect(result.start, DateTime(2026, 6, 16, 8, 0));
+      expect(result.end, DateTime(2026, 6, 16, 9, 0));
+    });
+
+    test('rolls over month boundary on last day of month', () {
+      final result =
+          defaultBookingWindow(DateTime(2026, 1, 31, 18, 10), settings);
+      expect(result.start, DateTime(2026, 2, 1, 8, 0));
+      expect(result.end, DateTime(2026, 2, 1, 9, 0));
+    });
+
+    test('caps default duration to maxBookingMinutes when under 60', () {
+      const shortMax = AppSettings(
+        businessStartHour: 8,
+        businessEndHour: 18,
+        maxBookingMinutes: 30,
+        bookingHorizonDays: 30,
+      );
+      final result =
+          defaultBookingWindow(DateTime(2026, 6, 15, 6, 10), shortMax);
+      expect(result.start, DateTime(2026, 6, 15, 8, 0));
+      expect(result.end, DateTime(2026, 6, 15, 8, 30));
+    });
+  });
+
+  testWidgets('hides availability when validation error shows', (tester) async {
+    final sync = _MockSyncManager();
+    when(() => sync.appSettings).thenReturn(const AppSettings(
+      businessStartHour: 9,
+      businessEndHour: 11,
+      maxBookingMinutes: 240,
+      bookingHorizonDays: 7,
+    ));
+    await pump(
+      tester,
+      Scaffold(
+        body: BookingForm(
+          rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
+          submitLabel: 'Create Booking',
+          submitIcon: Icons.check,
+          clock: () => DateTime(2026, 6, 15, 10, 0),
+          onSubmit: (_, __, ___, ____, _____) async {},
+        ),
+      ),
+      database(),
+      sync,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Available at this time'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '90 min'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('within business hours'), findsOneWidget);
+    expect(find.text('Available at this time'), findsNothing);
+  });
+
+  testWidgets('disables duration presets above maxBookingMinutes',
+      (tester) async {
+    final sync = _MockSyncManager();
+    when(() => sync.appSettings).thenReturn(const AppSettings(
+      businessStartHour: 9,
+      businessEndHour: 17,
+      maxBookingMinutes: 60,
+      bookingHorizonDays: 7,
+    ));
+    await pump(
+      tester,
+      Scaffold(
+        body: BookingForm(
+          rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
+          submitLabel: 'Create Booking',
+          submitIcon: Icons.check,
+          clock: () => DateTime(2026, 6, 15, 10, 0),
+          onSubmit: (_, __, ___, ____, _____) async {},
+        ),
+      ),
+      database(),
+      sync,
+    );
+
+    final chip90 =
+        tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '90 min'));
+    expect(chip90.onSelected, isNull);
   });
 }

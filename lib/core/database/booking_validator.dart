@@ -34,7 +34,7 @@ class BookingValidator {
     }
 
     if (SlotDay.crossesMidnight(start, end)) {
-      return 'Bookings cannot cross midnight.';
+      return 'A booking must end by midnight. Start earlier or make it shorter.';
     }
 
     final localStart = start.toLocal();
@@ -57,13 +57,14 @@ class BookingValidator {
     }
 
     if (end.difference(start).inMinutes > settings.maxBookingMinutes) {
-      return 'Bookings cannot exceed ${settings.maxBookingMinutes} minutes.';
+      return 'Bookings can be up to ${settings.maxBookingMinutes} minutes. '
+          'Choose a shorter time.';
     }
 
     if (SlotDay.slotCount(start, end) >
         (settings.maxBookingMinutes + 14) ~/ 15) {
-      return 'Bookings cannot exceed ${settings.maxBookingMinutes} minutes, '
-          'counted in whole 15-minute slots.';
+      return 'Bookings can be up to ${settings.maxBookingMinutes} minutes, '
+          'counted in whole 15-minute slots. Choose a shorter time.';
     }
 
     final horizonEnd = clock.add(Duration(days: settings.bookingHorizonDays));

@@ -316,7 +316,10 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
-          home: const NewBookingPage(initialRoomId: 'room-1'),
+          home: NewBookingPage(
+            initialRoomId: 'room-1',
+            clock: () => _fixedNow,
+          ),
         ),
       ),
       authViewModel: auth,

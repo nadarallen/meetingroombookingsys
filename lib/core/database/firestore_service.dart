@@ -10,6 +10,9 @@ import 'models/booking.dart';
 import 'models/room.dart';
 import 'slot_day.dart';
 
+const String roomAlreadyBookedMessage =
+    'That room is already booked at this time. Pick another time or room.';
+
 class BookingConflictException implements Exception {
   BookingConflictException(this.message);
   final String message;
@@ -24,7 +27,9 @@ class BookingCancelledException extends BookingConflictException {
 }
 
 class BookingCrossesMidnightException extends BookingConflictException {
-  BookingCrossesMidnightException() : super('Bookings cannot cross midnight.');
+  BookingCrossesMidnightException()
+      : super(
+            'A booking must end by midnight. Start earlier or make it shorter.');
 }
 
 class FirestoreService {
@@ -323,7 +328,7 @@ class FirestoreService {
             final rest = takenSet.difference(oldForDay);
             if (rest.intersection(newForDay).isNotEmpty) {
               throw BookingConflictException(
-                'Room already booked for the selected slot.',
+                roomAlreadyBookedMessage,
               );
             }
 
@@ -382,7 +387,7 @@ class FirestoreService {
               .intersection(newForDay)
               .isNotEmpty) {
             throw BookingConflictException(
-              'Room already booked for the selected slot.',
+              roomAlreadyBookedMessage,
             );
           }
 
