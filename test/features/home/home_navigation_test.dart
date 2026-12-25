@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/routing/app_router.dart';
 import 'package:meeting_room_booking/core/theme/app_theme.dart';
 import 'package:meeting_room_booking/core/theme/theme_notifier.dart';
@@ -17,7 +18,11 @@ import '../../helpers/test_helpers.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
 
-class _MockSyncManager extends Mock implements DatabaseSyncManager {}
+class _MockSyncManager extends Mock implements DatabaseSyncManager {
+  _MockSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+  }
+}
 
 class _MockStorage extends Mock implements StorageService {}
 

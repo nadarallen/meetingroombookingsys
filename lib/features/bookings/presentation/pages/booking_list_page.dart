@@ -14,13 +14,19 @@ import '../../../../shared/widgets/status_badge.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
 import '../viewmodels/booking_view_model.dart';
 import '../widgets/cancel_booking.dart';
+import '../widgets/check_in_control.dart';
 import 'edit_booking_page.dart';
 
 class BookingListPage extends StatelessWidget {
-  const BookingListPage({super.key, this.filter});
+  const BookingListPage({
+    super.key,
+    this.filter,
+    this.clock = DateTime.now,
+  });
 
   /// `history` opens the History tab; anything else opens Upcoming.
   final String? filter;
+  final DateTime Function() clock;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +39,7 @@ class BookingListPage extends StatelessWidget {
       child: DefaultTabController(
         length: 2,
         initialIndex: filter == 'history' ? 1 : 0,
-        child: const _BookingListView(),
+        child: _BookingListView(clock: clock),
       ),
     );
   }
@@ -46,7 +52,9 @@ bool isUpcoming(db.Booking booking, DateTime now) =>
         booking.status == db.BookingStatus.confirmed);
 
 class _BookingListView extends StatefulWidget {
-  const _BookingListView();
+  const _BookingListView({required this.clock});
+
+  final DateTime Function() clock;
 
   @override
   State<_BookingListView> createState() => _BookingListViewState();
@@ -124,7 +132,7 @@ class _BookingListViewState extends State<_BookingListView> {
         ),
       );
     } else {
-      final now = DateTime.now();
+      final now = widget.clock();
       body = TabBarView(
         children: [
           _tab(vm, mine.where((b) => isUpcoming(b, now)).toList(),
@@ -176,6 +184,7 @@ class _BookingListViewState extends State<_BookingListView> {
                 booking: bookings[index],
                 roomName: _roomNames[bookings[index].roomId] ?? 'Unknown room',
                 onChanged: _loadRoomNames,
+                clock: widget.clock,
               ),
             ),
     );
@@ -187,11 +196,13 @@ class _BookingCard extends StatelessWidget {
     required this.booking,
     required this.roomName,
     required this.onChanged,
+    required this.clock,
   });
 
   final db.Booking booking;
   final String roomName;
   final Future<void> Function() onChanged;
+  final DateTime Function() clock;
 
   Future<void> _open(BuildContext context) async {
     final vm = context.read<BookingViewModel>();
@@ -199,7 +210,7 @@ class _BookingCard extends StatelessWidget {
       MaterialPageRoute<void>(
         builder: (_) => ChangeNotifierProvider<BookingViewModel>.value(
           value: vm,
-          child: EditBookingPage(booking: booking),
+          child: EditBookingPage(booking: booking, clock: clock),
         ),
       ),
     );
@@ -246,7 +257,7 @@ class _BookingCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (isUpcoming(booking, DateTime.now()))
+                  if (isUpcoming(booking, clock()))
                     PopupMenuButton<String>(
                       tooltip: 'Booking actions',
                       onSelected: (value) {
@@ -288,6 +299,10 @@ class _BookingCard extends StatelessWidget {
                 ),
               const SizedBox(height: AppSpacing.sm),
               StatusBadge.booking(booking),
+              if (isUpcoming(booking, clock())) ...[
+                const SizedBox(height: AppSpacing.sm),
+                CheckInControl(booking: booking, clock: clock),
+              ],
             ],
           ),
         ),

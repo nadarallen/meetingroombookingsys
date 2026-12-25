@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/database/models/room.dart';
+import '../../../../core/theme/app_tokens.dart';
 import '../../../../shared/widgets/app_error.dart';
 import '../../../../shared/widgets/app_loading.dart';
 import '../../../../shared/widgets/empty_state.dart';
@@ -11,11 +12,17 @@ import '../../../../shared/widgets/status_badge.dart';
 import '../viewmodels/booking_view_model.dart';
 import '../widgets/booking_form.dart';
 import '../widgets/cancel_booking.dart';
+import '../widgets/check_in_control.dart';
 
 class EditBookingPage extends StatefulWidget {
-  const EditBookingPage({super.key, required this.booking});
+  const EditBookingPage({
+    super.key,
+    required this.booking,
+    this.clock = DateTime.now,
+  });
 
   final db.Booking booking;
+  final DateTime Function() clock;
 
   @override
   State<EditBookingPage> createState() => _EditBookingPageState();
@@ -47,7 +54,7 @@ class _EditBookingPageState extends State<EditBookingPage> {
     final booking = widget.booking;
     final open = booking.status == db.BookingStatus.pending ||
         booking.status == db.BookingStatus.confirmed;
-    return !open || !booking.endTime.isAfter(DateTime.now());
+    return !open || !booking.endTime.isAfter(widget.clock());
   }
 
   @override
@@ -77,11 +84,16 @@ class _EditBookingPageState extends State<EditBookingPage> {
       rooms: rooms,
       booking: widget.booking,
       readOnly: _readOnly,
+      clock: widget.clock,
       submitLabel: 'Save Changes',
       submitIcon: Icons.save,
-      header: Align(
-        alignment: Alignment.centerLeft,
-        child: StatusBadge.booking(widget.booking),
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          StatusBadge.booking(widget.booking),
+          const SizedBox(height: AppSpacing.sm),
+          CheckInControl(booking: widget.booking, clock: widget.clock),
+        ],
       ),
       footer: _readOnly
           ? null

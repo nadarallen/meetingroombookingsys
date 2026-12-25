@@ -34,6 +34,7 @@ void main() {
     syncManager = DatabaseSyncManager(
       localDatabase: localDb,
       remoteService: FirestoreService(firestore: firestore),
+      clock: () => DateTime(2026, 6, 15, 8, 0),
     );
     currentUserId = 'user-1';
     viewModel = BookingViewModel(
@@ -274,6 +275,7 @@ void main() {
       final offlineSync = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => DateTime(2026, 6, 15, 8, 0),
       );
       final offlineVm = BookingViewModel(
         syncManager: offlineSync,
@@ -328,6 +330,7 @@ void main() {
       final deniedSync = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => DateTime(2026, 6, 15, 8, 0),
       );
       final deniedVm = BookingViewModel(
         syncManager: deniedSync,
@@ -448,7 +451,7 @@ void main() {
     test(
         'recommendations appear after a confirmed past booking and completed/noShow feed analytics and predictor',
         () async {
-      final pastStart = DateTime.now().subtract(const Duration(days: 2));
+      final pastStart = DateTime(2026, 6, 15, 10, 0);
       final pastEnd = pastStart.add(const Duration(hours: 1));
       await viewModel.createBooking(
         roomId: 'room-1',
@@ -484,7 +487,7 @@ void main() {
       expect(util['Boardroom Alpha'], greaterThan(0));
 
       // Create a second past booking in room-2 and let it miss check-in -> noShow raises predictor risk.
-      final past2Start = DateTime.now().subtract(const Duration(days: 1));
+      final past2Start = DateTime(2026, 6, 16, 10, 0);
       await viewModel.createBooking(
         roomId: 'room-2',
         start: past2Start,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_view_model.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/pages/booking_list_page.dart';
@@ -13,7 +14,11 @@ import '../../../../helpers/test_helpers.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
 
-class _MockSyncManager extends Mock implements DatabaseSyncManager {}
+class _MockSyncManager extends Mock implements DatabaseSyncManager {
+  _MockSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+  }
+}
 
 void main() {
   final longTitle = 'Quarterly planning ' * 5;

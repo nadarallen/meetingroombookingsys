@@ -420,6 +420,7 @@ class LocalDatabase {
         room_id = ? 
         AND status NOT IN ('cancelled', 'rejected', 'noShow')
         AND sync_status != '${SyncStatus.pendingDelete}'
+        AND sync_status != '${SyncStatus.failed}'
         AND (pending_op IS NULL OR pending_op != '${PendingOp.delete}')
         AND id != ?
         AND (

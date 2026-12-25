@@ -1,14 +1,23 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
+import 'package:meeting_room_booking/core/database/models/booking.dart';
+import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_view_model.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/pages/booking_list_page.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../helpers/screen.dart';
 import '../../../../helpers/test_helpers.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
 
-class _MockSyncManager extends Mock implements DatabaseSyncManager {}
+class _MockSyncManager extends Mock implements DatabaseSyncManager {
+  _MockSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+  }
+}
 
 void main() {
   late _MockLocalDatabase localDb;
@@ -69,6 +78,57 @@ void main() {
       final secondTop =
           tester.getTopLeft(find.text('Afternoon Retrospective')).dy;
       expect(firstTop, lessThan(secondTop));
+    });
+
+    testWidgets(
+        'B1: confirmed booking in check-in window shows Check in and calls checkInBooking',
+        (tester) async {
+      useSmallPhone(tester, textScale: 2);
+      final now = DateTime(2026, 6, 15, 9, 0);
+      final booking = aBooking(
+        id: 'b-checkin',
+        userId: 'user-1',
+        status: BookingStatus.confirmed,
+        startTime: now,
+        endTime: now.add(const Duration(hours: 1)),
+      );
+      when(() => syncManager.appSettings).thenReturn(AppSettings.defaults());
+      when(() => localDb.getBookings(roomId: any(named: 'roomId')))
+          .thenAnswer((_) async => [booking]);
+      when(() => localDb.getBookingById('b-checkin'))
+          .thenAnswer((_) async => booking);
+      when(() =>
+              syncManager.checkInBooking('b-checkin', now: any(named: 'now')))
+          .thenAnswer((_) async {});
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final repo = FakeAuthRepository(initialUser: aUser());
+      final auth = AuthViewModel(repo, prefs)..init();
+      addTearDown(repo.dispose);
+      addTearDown(auth.dispose);
+
+      await pumpWithProviders(
+        tester,
+        BookingListPage(clock: () => now),
+        authViewModel: auth,
+        localDatabase: localDb,
+        syncManager: syncManager,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final checkInButton = find.text('Check in');
+      expect(checkInButton, findsOneWidget);
+      await tester.ensureVisible(checkInButton);
+      await tester.pumpAndSettle();
+      await tester.tap(checkInButton);
+      await tester.pumpAndSettle();
+
+      verify(() =>
+              syncManager.checkInBooking('b-checkin', now: any(named: 'now')))
+          .called(1);
+      expect(find.text('Checked in'), findsOneWidget);
     });
   });
 }

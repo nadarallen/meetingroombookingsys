@@ -389,11 +389,8 @@ class FirestoreService {
       }
 
       if (!snap.exists) {
-        if (status == BookingStatus.cancelled) {
-          // Cloud doc is absent; avoid writing a partial 'cancelled' document.
-          return;
-        }
-        transaction.set(bookingRef, updates, SetOptions(merge: true));
+        // Cloud doc is absent; never write a partial document.
+        return;
       } else {
         transaction.update(bookingRef, updates);
       }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/pages/edit_booking_page.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/pages/new_booking_page.dart';
@@ -17,12 +18,21 @@ import '../../../../helpers/test_helpers.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
 
-class _MockSyncManager extends Mock implements DatabaseSyncManager {}
+class _MockSyncManager extends Mock implements DatabaseSyncManager {
+  _MockSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+  }
+}
 
 const _longName =
     'The Extraordinarily Long Named Executive Boardroom On The Fifth Floor';
 
 void main() {
+  setUpAll(() {
+    registerFallbackValue(aBooking());
+    registerFallbackValue(BookingStatus.pending);
+  });
+
   setUpAll(() => registerFallbackValue(aBooking()));
 
   _MockLocalDatabase database({bool conflict = false}) {
@@ -181,6 +191,77 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Keep booking'));
     await tester.pumpAndSettle();
-    verifyZeroInteractions(sync);
+    verifyNever(() => sync.updateBookingStatus(any(), any()));
+    verifyNever(() => sync.deleteBooking(any()));
+    verifyNever(() => sync.updateBooking(any()));
+  });
+
+  testWidgets('title-only edit skips time limits when start/end unchanged',
+      (tester) async {
+    useSmallPhone(tester, height: 1200);
+    final sync = _MockSyncManager();
+    when(() => sync.appSettings).thenReturn(const AppSettings(
+      businessStartHour: 9,
+      businessEndHour: 17,
+      maxBookingMinutes: 30,
+      bookingHorizonDays: 7,
+    ));
+    var submitted = 0;
+    await pump(
+      tester,
+      Scaffold(
+        body: BookingForm(
+          rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
+          booking: aBooking(
+            roomId: 'room-1',
+            startTime: DateTime(2026, 6, 15, 10, 0),
+            endTime: DateTime(2026, 6, 15, 11, 0),
+            title: 'Old title',
+          ),
+          submitLabel: 'Save Changes',
+          submitIcon: Icons.check,
+          clock: () => DateTime(2026, 6, 15, 8, 0),
+          onSubmit: (_, __, ___, ____, _____) async => submitted++,
+        ),
+      ),
+      database(),
+      sync,
+    );
+
+    expect(find.textContaining('30 minutes'), findsNothing);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Title'), 'New title');
+    await tester.tap(find.text('Save Changes'));
+    await tester.pumpAndSettle();
+    expect(submitted, 1);
+  });
+
+  testWidgets('M5: BookingForm shows inline limit error from AppSettings',
+      (tester) async {
+    useSmallPhone(tester, height: 1200);
+    final sync = _MockSyncManager();
+    when(() => sync.appSettings).thenReturn(const AppSettings(
+      businessStartHour: 9,
+      businessEndHour: 17,
+      maxBookingMinutes: 30,
+      bookingHorizonDays: 7,
+    ));
+    await pump(
+      tester,
+      Scaffold(
+        body: BookingForm(
+          rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
+          submitLabel: 'Create Booking',
+          submitIcon: Icons.check,
+          clock: () => DateTime(2026, 6, 15, 10, 0),
+          onSubmit: (_, __, ___, ____, _____) async {},
+        ),
+      ),
+      database(),
+      sync,
+    );
+
+    // Default duration is 60 min, which exceeds maxBookingMinutes: 30.
+    expect(find.textContaining('30 minutes'), findsOneWidget);
   });
 }

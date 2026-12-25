@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import 'booking_validator.dart';
 import 'firestore_service.dart';
 import 'local_database.dart';
 import 'models/amenity.dart';
@@ -15,10 +16,12 @@ class DatabaseSyncManager {
   DatabaseSyncManager({
     required this.localDatabase,
     required this.remoteService,
-  });
+    DateTime Function() clock = DateTime.now,
+  }) : _clock = clock;
 
   final LocalDatabase localDatabase;
   final FirestoreService remoteService;
+  final DateTime Function() _clock;
 
   StreamSubscription<List<Booking>>? _bookingSubscription;
   StreamSubscription<List<Room>>? _roomSubscription;
@@ -29,6 +32,7 @@ class DatabaseSyncManager {
       ValueNotifier(AppSettings.defaults());
   bool _initialised = false;
   bool _disposed = false;
+  int _sessionId = 0;
 
   bool get isInitialized => _initialised;
   AppSettings get appSettings => _settings.value;
@@ -38,10 +42,13 @@ class DatabaseSyncManager {
   Future<void> initialize({bool enableListeners = true}) async {
     if (_initialised) return;
     _disposed = false;
+    final session = _sessionId;
     await pushPendingChanges();
+    if (_disposed || session != _sessionId) return;
     await syncFromCloud();
+    if (_disposed || session != _sessionId) return;
     if (enableListeners) {
-      _listenToRemoteChanges();
+      _listenToRemoteChanges(session);
     }
     _initialised = true;
   }
@@ -57,12 +64,13 @@ class DatabaseSyncManager {
 
   /// Stops active listeners and wipes all cached local tables (used on logout).
   Future<void> clearLocalData() async {
+    _sessionId++;
     await dispose();
     _initialised = false;
     await localDatabase.clear();
   }
 
-  void _listenToRemoteChanges() {
+  void _listenToRemoteChanges(int session) {
     _bookingSubscription = remoteService.listenToBookings().listen(
           _applyRemoteBookings,
           onError: (Object error) {},
@@ -70,6 +78,7 @@ class DatabaseSyncManager {
 
     _roomSubscription = remoteService.listenToRooms().listen(
       (rooms) async {
+        if (_disposed || session != _sessionId) return;
         await localDatabase.upsertRooms(rooms);
       },
       onError: (Object error) {},
@@ -77,6 +86,7 @@ class DatabaseSyncManager {
   }
 
   Future<void> syncFromCloud() async {
+    final session = _sessionId;
     await _tryFetchSettings();
     final rooms = await remoteService.fetchRooms();
     final amenities = await remoteService.fetchAmenities();
@@ -89,9 +99,13 @@ class DatabaseSyncManager {
     }
     final bookings = await remoteService.fetchBookings();
 
+    if (_disposed || session != _sessionId) return;
     await localDatabase.upsertRooms(rooms);
+    if (_disposed || session != _sessionId) return;
     await localDatabase.upsertAmenities(amenities);
+    if (_disposed || session != _sessionId) return;
     await localDatabase.upsertUsers(users);
+    if (_disposed || session != _sessionId) return;
     await _applyRemoteBookings(bookings);
   }
 
@@ -112,11 +126,13 @@ class DatabaseSyncManager {
   }
 
   Future<void> _mergeRemoteBookings(List<Booking> bookings) async {
+    final session = _sessionId;
     if (_disposed) return;
     final unsent = {
       for (final b in await localDatabase.getPendingBookings())
         b.id: b.syncStatus,
     };
+    if (_disposed || session != _sessionId) return;
     bool apply(Booking b) {
       final local = unsent[b.id];
       if (local == SyncStatus.pendingDelete) return false;
@@ -134,40 +150,48 @@ class DatabaseSyncManager {
           clearLastSyncError: true,
         ),
     ]);
+    if (_disposed || session != _sessionId) return;
     await localDatabase.deleteSyncedBookingsNotIn({
       for (final b in bookings) b.id,
     });
   }
 
   Future<void> pushPendingChanges() async {
+    final session = _sessionId;
     final pendingBookings = await localDatabase.getPendingBookings();
+    if (session != _sessionId) return;
     // Deletes go first so the slots they free don't block queued creates.
     for (final booking in pendingBookings.where((b) =>
         b.syncStatus == SyncStatus.pendingDelete ||
         b.pendingOp == PendingOp.delete)) {
+      if (session != _sessionId) return;
       try {
         await remoteService.deleteBooking(booking.id);
+        if (session != _sessionId) return;
         await localDatabase.deleteBooking(booking.id);
       } on FirebaseException catch (e) {
-        await _recordRetryableError(booking, _safeErrorCode(e));
+        await _recordRetryableError(booking, _safeErrorCode(e),
+            session: session);
       } catch (_) {
-        await _recordRetryableError(booking, 'sync_error');
+        await _recordRetryableError(booking, 'sync_error', session: session);
       }
     }
 
     for (final booking in pendingBookings.where((b) =>
         b.syncStatus == SyncStatus.pendingUp &&
         b.pendingOp != PendingOp.delete)) {
+      if (session != _sessionId) return;
       try {
-        if (booking.status == BookingStatus.cancelled) {
-          // Never push an unsynced create as a new 'cancelled' cloud document.
-          if (booking.pendingOp != PendingOp.create) {
-            await remoteService.updateBookingStatus(
-              booking.id,
-              BookingStatus.cancelled,
-              updatedAt: booking.updatedAt,
-            );
-          }
+        if (booking.status == BookingStatus.cancelled ||
+            booking.status == BookingStatus.noShow ||
+            booking.status == BookingStatus.completed) {
+          await remoteService.updateBookingStatus(
+            booking.id,
+            booking.status,
+            checkedIn: booking.checkedIn,
+            updatedAt: booking.updatedAt,
+          );
+          if (session != _sessionId) return;
           await localDatabase.markBookingSynced(booking.id);
           continue;
         }
@@ -178,6 +202,7 @@ class DatabaseSyncManager {
             checkedIn: booking.checkedIn,
             updatedAt: booking.updatedAt,
           );
+          if (session != _sessionId) return;
           await localDatabase.markBookingSynced(booking.id);
           continue;
         }
@@ -191,10 +216,11 @@ class DatabaseSyncManager {
             _accepted(booking, settings),
           );
         }
-        await _markAccepted(booking.id, settings);
+        await _markAccepted(booking.id, settings, session: session);
       } on BookingCancelledException {
-        await _storeCancelled(booking);
+        await _storeCancelled(booking, session: session);
       } on BookingConflictException {
+        if (session != _sessionId) return;
         await localDatabase.upsertBooking(
           booking.copyWith(
             syncStatus: SyncStatus.failed,
@@ -204,6 +230,7 @@ class DatabaseSyncManager {
         );
       } on FirebaseException catch (e) {
         if (_isPermanentFirebaseError(e)) {
+          if (session != _sessionId) return;
           await localDatabase.upsertBooking(
             booking.copyWith(
               syncStatus: SyncStatus.failed,
@@ -212,10 +239,11 @@ class DatabaseSyncManager {
             ),
           );
         } else {
-          await _recordRetryableError(booking, _safeErrorCode(e));
+          await _recordRetryableError(booking, _safeErrorCode(e),
+              session: session);
         }
       } catch (_) {
-        await _recordRetryableError(booking, 'sync_error');
+        await _recordRetryableError(booking, 'sync_error', session: session);
       }
     }
   }
@@ -229,7 +257,12 @@ class DatabaseSyncManager {
     return appSettings;
   }
 
-  Future<void> _recordRetryableError(Booking booking, String errorCode) async {
+  Future<void> _recordRetryableError(
+    Booking booking,
+    String errorCode, {
+    int? session,
+  }) async {
+    if (session != null && session != _sessionId) return;
     await localDatabase.upsertBooking(
       booking.copyWith(
         syncAttempts: booking.syncAttempts + 1,
@@ -253,6 +286,8 @@ class DatabaseSyncManager {
         booking.status == BookingStatus.completed ||
         booking.status == BookingStatus.noShow) {
       acceptedStatus = booking.status;
+    } else if (booking.checkedIn == true) {
+      acceptedStatus = BookingStatus.confirmed;
     } else if (settings.confirmationMode == ConfirmationMode.approval) {
       acceptedStatus = BookingStatus.pending;
     } else {
@@ -269,8 +304,14 @@ class DatabaseSyncManager {
 
   /// Updates the local row after the server accepted it, unless it was
   /// cancelled or deleted while the request was in flight.
-  Future<void> _markAccepted(String id, AppSettings settings) async {
+  Future<void> _markAccepted(
+    String id,
+    AppSettings settings, {
+    int? session,
+  }) async {
+    if (session != null && session != _sessionId) return;
     final current = await _findBookingLocally(id);
+    if (session != null && session != _sessionId) return;
     if (current == null ||
         current.status == BookingStatus.cancelled ||
         current.syncStatus == SyncStatus.pendingDelete ||
@@ -280,7 +321,8 @@ class DatabaseSyncManager {
     await localDatabase.upsertBooking(_accepted(current, settings));
   }
 
-  Future<void> _storeCancelled(Booking booking) async {
+  Future<void> _storeCancelled(Booking booking, {int? session}) async {
+    if (session != null && session != _sessionId) return;
     await localDatabase.upsertBooking(
       booking.copyWith(
         status: BookingStatus.cancelled,
@@ -355,6 +397,16 @@ class DatabaseSyncManager {
   }
 
   Future<void> createBooking(Booking booking) async {
+    final validationError = BookingValidator.validate(
+      start: booking.startTime,
+      end: booking.endTime,
+      settings: appSettings,
+      now: _clock(),
+    );
+    if (validationError != null) {
+      throw BookingValidationException(validationError);
+    }
+
     final hasLocalConflict = await localDatabase.hasBookingConflict(booking);
     if (hasLocalConflict) {
       throw BookingConflictException(
@@ -400,6 +452,22 @@ class DatabaseSyncManager {
     final existing = await _findBookingLocally(booking.id);
     if (existing?.status == BookingStatus.cancelled) {
       throw BookingCancelledException();
+    }
+
+    final timesChanged = existing == null ||
+        booking.startTime != existing.startTime ||
+        booking.endTime != existing.endTime;
+    if (timesChanged) {
+      final validationError = BookingValidator.validate(
+        start: booking.startTime,
+        end: booking.endTime,
+        settings: appSettings,
+        now: _clock(),
+        allowPastStart: booking.startTime == existing?.startTime,
+      );
+      if (validationError != null) {
+        throw BookingValidationException(validationError);
+      }
     }
 
     final hasLocalConflict = await localDatabase.hasBookingConflict(booking,
@@ -465,9 +533,8 @@ class DatabaseSyncManager {
       return;
     }
 
-    final nextOp = booking.pendingOp == PendingOp.create
-        ? PendingOp.create
-        : PendingOp.status;
+    final nextOp =
+        _keepsQueuedOp(booking) ? booking.pendingOp : PendingOp.status;
 
     final updatedBooking = booking.copyWith(
       status: status,
@@ -478,6 +545,8 @@ class DatabaseSyncManager {
       updatedAt: DateTime.now(),
     );
     await localDatabase.upsertBooking(updatedBooking);
+    // The queued create or move carries this status when it is pushed.
+    if (_keepsQueuedOp(booking) && status == BookingStatus.confirmed) return;
 
     try {
       await remoteService.updateBookingStatus(bookingId, status);
@@ -488,6 +557,11 @@ class DatabaseSyncManager {
     }
   }
 
+  /// Whether an unsent create or move must survive a status change.
+  bool _keepsQueuedOp(Booking booking) =>
+      booking.pendingOp == PendingOp.create ||
+      booking.pendingOp == PendingOp.update;
+
   /// Marks a confirmed booking as checked in locally and remotely.
   Future<void> checkInBooking(String bookingId, {DateTime? now}) async {
     final booking = await _findBookingLocally(bookingId);
@@ -497,12 +571,14 @@ class DatabaseSyncManager {
     final updated = booking.copyWith(
       checkedIn: true,
       syncStatus: SyncStatus.pendingUp,
-      pendingOp: PendingOp.status,
+      pendingOp: _keepsQueuedOp(booking) ? booking.pendingOp : PendingOp.status,
       syncAttempts: 0,
       clearLastSyncError: true,
       updatedAt: ts,
     );
     await localDatabase.upsertBooking(updated);
+    // The queued create or move carries the check-in when it is pushed.
+    if (_keepsQueuedOp(booking)) return;
 
     try {
       await remoteService.checkInBooking(bookingId, updatedAt: ts);

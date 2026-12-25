@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meeting_room_booking/core/database/booking_validator.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
@@ -21,6 +22,9 @@ void main() {
     registerFallbackValue(BookingStatus.pending);
   });
 
+  // Fixtures use June and July 2026 dates.
+  final testNow = DateTime(2026, 6, 15, 8, 0);
+
   late LocalDatabase localDb;
   late FakeFirebaseFirestore firestore;
   late FirestoreService remoteService;
@@ -33,6 +37,7 @@ void main() {
     syncManager = DatabaseSyncManager(
       localDatabase: localDb,
       remoteService: remoteService,
+      clock: () => testNow,
     );
   });
 
@@ -87,6 +92,7 @@ void main() {
       final memberSync = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(memberSync.dispose);
 
@@ -104,6 +110,7 @@ void main() {
       final offlineSync = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(offlineSync.dispose);
 
@@ -183,6 +190,7 @@ void main() {
       final manager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(manager.dispose);
 
@@ -222,6 +230,7 @@ void main() {
       final manager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(manager.dispose);
 
@@ -245,6 +254,7 @@ void main() {
       final manager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(manager.dispose);
 
@@ -294,6 +304,7 @@ void main() {
       final manager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(manager.dispose);
 
@@ -350,6 +361,7 @@ void main() {
       final offlineManager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(offlineManager.dispose);
 
@@ -401,6 +413,7 @@ void main() {
       final manager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
 
       await manager.pushPendingChanges();
@@ -444,6 +457,7 @@ void main() {
       return DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: remote,
+        clock: () => testNow,
       );
     }
 
@@ -532,8 +546,16 @@ void main() {
 
     test('recommendations and analytics count synced bookings', () async {
       await localDb.upsertRoom(aRoom(id: 'room-1'));
-      final start = DateTime.now().subtract(const Duration(days: 2));
-      await syncManager.createBooking(
+      // Analytics only counts recent days, so this one uses the real date.
+      final today = DateTime.now();
+      final start = DateTime(today.year, today.month, today.day - 2, 10);
+      final earlier = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: remoteService,
+        clock: () => start.subtract(const Duration(hours: 1)),
+      );
+      addTearDown(earlier.dispose);
+      await earlier.createBooking(
         aBooking(id: 'b-ml', status: BookingStatus.pending, startTime: start),
       );
 
@@ -583,6 +605,7 @@ void main() {
       final manager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(manager.dispose);
 
@@ -613,6 +636,7 @@ void main() {
       final manager = DatabaseSyncManager(
         localDatabase: localDb,
         remoteService: mockRemote,
+        clock: () => testNow,
       );
       addTearDown(manager.dispose);
 
@@ -997,6 +1021,289 @@ void main() {
         expect((await localDb.getBookingById('b-app-offline'))?.status,
             BookingStatus.pending);
       });
+    });
+
+    test(
+        'M4: cancelled offline create pushes cancellation to cloud and releases locks',
+        () async {
+      final t0 = DateTime.now().add(const Duration(days: 1));
+      final start = DateTime(t0.year, t0.month, t0.day, 10, 0);
+      final end = start.add(const Duration(hours: 1));
+      final booking = aBooking(
+        id: 'b-m4',
+        roomId: 'r-1',
+        userId: 'u-1',
+        startTime: start,
+        endTime: end,
+        status: BookingStatus.confirmed,
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.create,
+      );
+
+      // Simulate create committed on server, reply lost, then cancelled offline.
+      await remoteService.createBookingWithConflictCheck(booking);
+      await localDb.upsertBooking(booking);
+      await syncManager.updateBookingStatus('b-m4', BookingStatus.cancelled);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+
+      final cloudDoc = await firestore.collection('bookings').doc('b-m4').get();
+      expect(cloudDoc.data()?['status'], 'cancelled');
+      final locks = await firestore
+          .collection('slotLocks')
+          .where('bookingId', isEqualTo: 'b-m4')
+          .get();
+      expect(locks.docs, isEmpty);
+      final local = await localDb.getBookingById('b-m4');
+      expect(local?.status, BookingStatus.cancelled);
+      expect(local?.syncStatus, SyncStatus.synced);
+    });
+
+    test('Minor 1: status change preserves queued update op', () async {
+      final t0 = DateTime.now().add(const Duration(days: 1));
+      final oldStart = DateTime(t0.year, t0.month, t0.day, 9, 0);
+      final newStart = DateTime(t0.year, t0.month, t0.day, 12, 0);
+      final initial = aBooking(
+        id: 'b-min1',
+        roomId: 'r-1',
+        userId: 'u-1',
+        startTime: oldStart,
+        endTime: oldStart.add(const Duration(hours: 1)),
+        status: BookingStatus.confirmed,
+      );
+      await remoteService.createBookingWithConflictCheck(initial);
+      await localDb.upsertBooking(initial);
+
+      // Queue an offline update (new time) then a status change.
+      await localDb.upsertBooking(initial.copyWith(
+        startTime: newStart,
+        endTime: newStart.add(const Duration(hours: 1)),
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.update,
+      ));
+      await syncManager.updateBookingStatus('b-min1', BookingStatus.confirmed);
+
+      final local = await localDb.getBookingById('b-min1');
+      expect(local?.pendingOp, PendingOp.update);
+
+      await syncManager.pushPendingChanges();
+      final cloud = await remoteService.fetchBookings();
+      expect(cloud.firstWhere((b) => b.id == 'b-min1').startTime, newStart);
+    });
+
+    test('checking in keeps a queued move', () async {
+      final initial = aBooking(
+        id: 'b-ci',
+        startTime: DateTime(2026, 6, 15, 9),
+        endTime: DateTime(2026, 6, 15, 10),
+        status: BookingStatus.confirmed,
+      );
+      final moved = initial.copyWith(
+        startTime: DateTime(2026, 6, 15, 12),
+        endTime: DateTime(2026, 6, 15, 13),
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.update,
+      );
+      await remoteService.createBookingWithConflictCheck(initial);
+      await localDb.upsertBooking(moved);
+
+      await syncManager.checkInBooking('b-ci');
+      await syncManager.pushPendingChanges();
+
+      final cloud = (await remoteService.fetchBookings()).single;
+      expect(cloud.startTime.toLocal(), DateTime(2026, 6, 15, 12));
+      expect(cloud.checkedIn, isTrue);
+    });
+
+    test('a status change never creates a partial cloud document', () async {
+      for (final status in [BookingStatus.noShow, BookingStatus.completed]) {
+        await remoteService.updateBookingStatus('b-absent', status);
+      }
+      final doc = await firestore.collection('bookings').doc('b-absent').get();
+      expect(doc.exists, isFalse);
+    });
+
+    test('Minor 2: clearLocalData prevents in-flight sync from writing rows',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.fetchAppSettings())
+          .thenAnswer((_) async => AppSettings.defaults());
+      when(() => mockRemote.fetchRooms()).thenAnswer((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return [aRoom(id: 'r-inflight')];
+      });
+      when(() => mockRemote.fetchAmenities()).thenAnswer((_) async => []);
+      when(() => mockRemote.fetchUsers()).thenAnswer((_) async => []);
+      when(() => mockRemote.fetchBookings()).thenAnswer((_) async => []);
+
+      final manager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+        clock: () => testNow,
+      );
+      final syncFuture = manager.syncFromCloud();
+      await manager.clearLocalData();
+      await syncFuture;
+
+      expect(await localDb.getRooms(), isEmpty);
+    });
+
+    test('Minor 3: failed rows do not block a slot locally', () async {
+      final t0 = DateTime.now().add(const Duration(days: 1));
+      final start = DateTime(t0.year, t0.month, t0.day, 14, 0);
+      final end = start.add(const Duration(hours: 1));
+      await localDb.upsertBooking(aBooking(
+        id: 'b-failed',
+        roomId: 'r-1',
+        startTime: start,
+        endTime: end,
+        status: BookingStatus.confirmed,
+        syncStatus: SyncStatus.failed,
+      ));
+
+      final conflict = await localDb.hasBookingConflict(aBooking(
+        id: 'b-new',
+        roomId: 'r-1',
+        startTime: start,
+        endTime: end,
+      ));
+      expect(conflict, isFalse);
+    });
+
+    test('M5: createBooking enforces AppSettings limits', () async {
+      await remoteService.upsertAppSettings(const AppSettings(
+        businessStartHour: 9,
+        businessEndHour: 17,
+        maxBookingMinutes: 60,
+        bookingHorizonDays: 7,
+      ));
+      await syncManager.syncFromCloud();
+
+      final now = DateTime(2026, 6, 15, 10, 0);
+      final clockedSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: remoteService,
+        clock: () => now,
+      );
+      await clockedSync.syncFromCloud();
+
+      await expectLater(
+        clockedSync.createBooking(
+          aBooking(
+            id: 'b-m5-hours',
+            startTime: DateTime(2026, 6, 16, 7, 0),
+            endTime: DateTime(2026, 6, 16, 8, 0),
+          ),
+        ),
+        throwsA(isA<BookingValidationException>()),
+      );
+      await expectLater(
+        clockedSync.createBooking(
+          aBooking(
+            id: 'b-m5-len',
+            startTime: DateTime(2026, 6, 16, 10, 0),
+            endTime: DateTime(2026, 6, 16, 12, 0),
+          ),
+        ),
+        throwsA(isA<BookingValidationException>()),
+      );
+      await expectLater(
+        clockedSync.createBooking(
+          aBooking(
+            id: 'b-m5-horizon',
+            startTime: DateTime(2026, 6, 30, 10, 0),
+            endTime: DateTime(2026, 6, 30, 11, 0),
+          ),
+        ),
+        throwsA(isA<BookingValidationException>()),
+      );
+    });
+
+    test('title-only updateBooking skips time limits; moving time is validated',
+        () async {
+      final now = DateTime(2026, 6, 15, 8, 0);
+      final clockedSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: remoteService,
+        clock: () => now,
+      );
+      final existing = aBooking(
+        id: 'b-edit-limits',
+        roomId: 'room-1',
+        startTime: DateTime(2026, 6, 15, 10, 0),
+        endTime: DateTime(2026, 6, 15, 12, 0),
+        title: 'Old',
+        status: BookingStatus.confirmed,
+      );
+      await remoteService.createBookingWithConflictCheck(existing);
+      await localDb.upsertBooking(existing);
+
+      // Tighten limits after booking was created.
+      await remoteService.upsertAppSettings(const AppSettings(
+        businessStartHour: 9,
+        businessEndHour: 17,
+        maxBookingMinutes: 30,
+        bookingHorizonDays: 7,
+      ));
+      await clockedSync.syncFromCloud();
+
+      // Title-only edit succeeds even though duration (120m) exceeds 30m.
+      await clockedSync.updateBooking(existing.copyWith(title: 'New Title'));
+      expect(
+          (await localDb.getBookingById('b-edit-limits'))?.title, 'New Title');
+
+      // Moving the time still runs the validator and fails.
+      await expectLater(
+        clockedSync.updateBooking(existing.copyWith(
+          startTime: DateTime(2026, 6, 15, 11, 0),
+          endTime: DateTime(2026, 6, 15, 13, 0),
+        )),
+        throwsA(isA<BookingValidationException>()),
+      );
+    });
+
+    test(
+        'pushPendingChanges after noShow on a queued update keeps noShow and skips conflict check',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.fetchAppSettings())
+          .thenAnswer((_) async => AppSettings.defaults());
+      when(() => mockRemote.updateBookingStatus(
+            any(),
+            any(),
+            checkedIn: any(named: 'checkedIn'),
+            updatedAt: any(named: 'updatedAt'),
+          )).thenAnswer((_) async {});
+
+      final clockedSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+        clock: () => DateTime(2026, 6, 15, 8, 0),
+      );
+      final moved = aBooking(
+        id: 'b-noshow-push',
+        roomId: 'room-1',
+        startTime: DateTime(2026, 6, 15, 10, 0),
+        endTime: DateTime(2026, 6, 15, 11, 0),
+        status: BookingStatus.noShow,
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.update,
+      );
+      await localDb.upsertBooking(moved);
+
+      await clockedSync.pushPendingChanges();
+
+      verify(() => mockRemote.updateBookingStatus(
+            'b-noshow-push',
+            BookingStatus.noShow,
+            checkedIn: any(named: 'checkedIn'),
+            updatedAt: any(named: 'updatedAt'),
+          )).called(1);
+      verifyNever(() => mockRemote.updateBookingWithConflictCheck(any()));
+      final saved = await localDb.getBookingById('b-noshow-push');
+      expect(saved?.status, BookingStatus.noShow);
+      expect(saved?.syncStatus, SyncStatus.synced);
     });
   });
 }

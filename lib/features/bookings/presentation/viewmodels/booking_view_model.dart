@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../core/database/booking_validator.dart';
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/firestore_service.dart';
 import '../../../../core/database/local_database.dart';
@@ -95,6 +96,10 @@ class BookingViewModel extends ChangeNotifier {
       await _syncManager.createBooking(booking);
       await load(roomId: _activeRoomId ?? roomId);
       return true;
+    } on BookingValidationException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
     } on BookingConflictException catch (e) {
       _error = e.message;
       notifyListeners();
@@ -151,6 +156,10 @@ class BookingViewModel extends ChangeNotifier {
       await _syncManager.updateBooking(updatedBooking);
       await load(roomId: _activeRoomId ?? roomId);
       return true;
+    } on BookingValidationException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
     } on BookingConflictException catch (e) {
       _error = e.message;
       notifyListeners();

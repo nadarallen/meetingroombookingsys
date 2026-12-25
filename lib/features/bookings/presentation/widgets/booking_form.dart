@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/database/booking_validator.dart';
+import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
+import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/database/models/room.dart';
 import '../../../../core/theme/app_tokens.dart';
@@ -92,6 +95,28 @@ class _BookingFormState extends State<BookingForm> {
   bool get _startInPast =>
       _start != widget.booking?.startTime && _start.isBefore(widget.clock());
 
+  AppSettings _readSettings(BuildContext context) {
+    return context.read<DatabaseSyncManager?>()?.appSettings ??
+        AppSettings.defaults();
+  }
+
+  String? _validationError(AppSettings settings) {
+    if (widget.readOnly) return null;
+    final existing = widget.booking;
+    if (existing != null &&
+        _start == existing.startTime &&
+        _end == existing.endTime) {
+      return null;
+    }
+    return BookingValidator.validate(
+      start: _start,
+      end: _end,
+      settings: settings,
+      now: widget.clock(),
+      allowPastStart: _start == existing?.startTime,
+    );
+  }
+
   Future<void> _checkAvailability() async {
     final request = ++_availabilityRequest;
     final room = _room;
@@ -178,6 +203,12 @@ class _BookingFormState extends State<BookingForm> {
       _showMessage('Pick a start time that is not in the past.');
       return;
     }
+    final validationError = _validationError(_readSettings(context));
+    if (validationError != null) {
+      setState(() {});
+      _showMessage(validationError);
+      return;
+    }
     setState(() => _saving = true);
     final notes = _notesController.text.trim();
     try {
@@ -196,6 +227,8 @@ class _BookingFormState extends State<BookingForm> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final settings = _readSettings(context);
+    final validationError = _validationError(settings);
     final enabled = !widget.readOnly && !_saving;
     final room = _room;
     const gap = SizedBox(height: AppSpacing.lg);
@@ -284,6 +317,17 @@ class _BookingFormState extends State<BookingForm> {
                       : 'Choose an end after the start.',
                   onTap: enabled ? _pickEnd : null,
                 ),
+                if (validationError != null &&
+                    !_startInPast &&
+                    _end.isAfter(_start)) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    validationError,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ],
                 if (_available != null && room != null) ...[
                   const SizedBox(height: AppSpacing.sm),
                   _Availability(room: room, available: _available!),
