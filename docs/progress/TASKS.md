@@ -8,7 +8,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 - **Review:** `docs/progress/reviews/m6.md` rejected `9924f1f`; client and rules fixes are committed.
 - **Slot integrity:** ADR 0002 accepted by Allen 2026-12-25; rules and client built, B2 and B3 closed pending review.
 - **Second review:** `docs/progress/reviews/m6-slot-integrity.md` and `m6-slot-integrity-security.md`; findings fixed in M6-10. Screen check: `m6-ui.md`, fixed in M6-11. Re-reviews approve; their last findings are fixed in M6-12.
-- **Next action:** ask Allen about pushing. Watch: the "10 clients" rules test failed once in about 60 runs on a busy machine, cause unknown.
+- **Next action:** PAUSED 2026-12-26. Allen does not plan to stay on Firebase. No more Firestore, rules or slot-lock work until Allen picks a backend. Built work is committed on this branch only (not pushed). If it is resumed: the "10 clients" rules test failed once in about 60 runs, cause unknown.
 - **User actions (still open):** U-1..U-6 per `docs/RELEASING.md` (U-6, the rules deploy, is on hold) and U-7 (demo account).
 - **Constraint:** Do not push, merge, or deploy without Allen's OK.
 
