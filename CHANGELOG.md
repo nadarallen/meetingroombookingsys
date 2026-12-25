@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Queued deletes are sent as deletes rather than status updates, and offline saves report that they will sync later.
+- A booking sent twice at the same moment no longer reports a conflict with itself, and one badly formed booking or profile no longer stops the list from loading.
 - Enforced booking limits, check-in UI, and lifecycle rules in the client and sync layer.
 
 ### Security

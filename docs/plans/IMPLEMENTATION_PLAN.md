@@ -465,6 +465,12 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Behaviour: remove the slot-size setting; docs describe day documents instead of `slotLocks`.
 - Acceptance: `A-ALL` + `A-RULES`, then second reviews in `docs/progress/reviews/m6-slot-integrity*.md`.
 
+### [x] M6-10 Second-review fixes
+- Files (owned): `firestore.rules`, `firestore-tests/test/**`, `lib/core/database/**`, `test/core/database/**`.
+- Behaviour: rules check the number types of `day`, `slots` and `taken` and require `status`; a booking sent twice no longer conflicts with itself; one badly typed document no longer stops a sync. Tests that no longer proved their point are restored, and the untested slot checks get a refusal test.
+- Acceptance: `A-ALL` + `A-RULES`, each restored or new refusal test fails when its rule is removed, then a re-review.
+- Later (not in M6): own message and retry for `aborted`; business hours in site time; cancelling while the create is in flight; clearer message when the maximum length was lowered; drop the unused `roomId, startTime, endTime` index.
+
 ---
 
 ## Task dependency order and owner roles
