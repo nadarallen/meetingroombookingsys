@@ -1,6 +1,6 @@
-# 0002 — Slot lock integrity: one slot set per room per UTC day
+# 0002 — Slot lock integrity: one slot set per room per local day
 
-- **Status:** Proposed
+- **Status:** Accepted (Allen, 2026-12-25): option B with the critique's five changes. The "Final contract" section overrides everything else in this file.
 - **Date:** 2026-12-25
 - **Deciders:** user (approval), coordinator, architect
 - **Requirements:** double-booking prevention (`docs/progress/reviews/m6.md` B2, B3); Dec 23 decisions (slot locks, free tier, 15-minute slots, three confirmation modes, role field, admin settings)
@@ -281,4 +281,22 @@ Details: [`docs/research/slot-lock-integrity-critique.md`](../research/slot-lock
 4. Allow a day document to change only together with its booking.
 5. Delete existing bookings and locks, or backfill the day documents too.
 
-Status stays Proposed until Allen decides.
+## Final contract (approved 2026-12-25)
+
+Approved with: one time zone, no booking across local midnight, 15-minute slots, and the maximum length applying to admins too.
+
+**Site day.** `siteMs = epochMs + 330 * 60000` (UTC+05:30, fixed). `firstSlot = floor(siteMs(start) / 900000)`, `endSlot = ceil(siteMs(end) / 900000)`, `day = firstSlot / 96`, `lo = firstSlot % 96`, `hi = lo + endSlot - firstSlot`. A booking needs `hi <= 96` (it may end exactly at midnight). Unaligned times take whole slots. The offset lives in `firestore.rules` and `lib/core/database/slot_day.dart`; both must change together, and only with no live bookings.
+
+**`bookings/{id}`** gains `day` (int) and `slots` (ascending list of ints, `[lo..hi-1]`), required on create and on any time change. There is no `slotsNext`.
+
+**`rooms/{roomId}/days/{day}`** is `{taken: list<int>, lastBooking: string}` with exactly those keys. `taken` holds the slots of the live (`pending`, `confirmed`) bookings, without duplicates.
+
+**Rules.**
+1. Every booking create, update or delete that changes the live slots must change each affected day document by exactly that difference in the same commit. At most two day documents are affected.
+2. A day document may be written only if the booking in `lastBooking` changes its live slots in that room and day in the same commit. Day documents are never deleted.
+3. All earlier conditions on booking create, update and delete stay.
+4. Length is at most `ceil(settings.maxBookingMinutes / 15)` slots (default 240 minutes), for members and admins, on create and on time change.
+
+**Client.** One transaction reads the booking and the affected day documents, then writes them. On `permission-denied` it re-reads the day document from the server: slots taken by someone else mean `BookingConflictException`; a changed document means a lost race, so retry with jitter; an unchanged document means a real refusal, surfaced after one more try. If races use up all attempts, the error is retryable (`aborted`), so the local booking is kept.
+
+**Existing data.** Before the rules are deployed, delete every `bookings` and `slotLocks` document, or backfill `day` and `slots` on bookings **and** the day documents. Old app builds stop working. Neither the deploy nor any live data change is part of this approval.
