@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'models/amenity.dart';
@@ -5,6 +7,7 @@ import 'models/app_settings.dart';
 import 'models/app_user.dart';
 import 'models/booking.dart';
 import 'models/room.dart';
+import 'slot_day.dart';
 
 class BookingConflictException implements Exception {
   BookingConflictException(this.message);
@@ -19,30 +22,27 @@ class BookingCancelledException extends BookingConflictException {
   BookingCancelledException() : super('This booking has been cancelled.');
 }
 
-class SlotLockSpec {
-  const SlotLockSpec({
-    required this.id,
-    required this.slotStart,
-  });
-
-  final String id;
-  final DateTime slotStart;
+class BookingCrossesMidnightException extends BookingConflictException {
+  BookingCrossesMidnightException() : super('Bookings cannot cross midnight.');
 }
 
 class FirestoreService {
-  FirestoreService({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+  FirestoreService({
+    FirebaseFirestore? firestore,
+    Future<void> Function(Duration)? delay,
+  })  : _firestore = firestore ?? FirebaseFirestore.instance,
+        _delay = delay ?? Future<void>.delayed;
 
-  static const int defaultSlotMinutes = 15;
+  static const int _maxTransactionAttempts = 8;
 
   final FirebaseFirestore _firestore;
+  final Future<void> Function(Duration) _delay;
+  final Random _random = Random();
 
   CollectionReference<Map<String, dynamic>> get _roomsCollection =>
       _firestore.collection('rooms');
   CollectionReference<Map<String, dynamic>> get _bookingsCollection =>
       _firestore.collection('bookings');
-  CollectionReference<Map<String, dynamic>> get _slotLocksCollection =>
-      _firestore.collection('slotLocks');
   CollectionReference<Map<String, dynamic>> get _settingsCollection =>
       _firestore.collection('settings');
   CollectionReference<Map<String, dynamic>> get _usersCollection =>
@@ -52,59 +52,21 @@ class FirestoreService {
   CollectionReference<Map<String, dynamic>> get _amenitiesCollection =>
       _firestore.collection('amenities');
 
-  static String slotLockId(String roomId, DateTime slotStart) {
-    final utc = slotStart.toUtc();
-    String two(int n) => n.toString().padLeft(2, '0');
-    final stamp = '${utc.year}${two(utc.month)}${two(utc.day)}'
-        '${two(utc.hour)}${two(utc.minute)}';
-    return '${roomId}_$stamp';
-  }
-
-  static List<SlotLockSpec> slotLocksForRange(
-    String roomId,
-    DateTime startTime,
-    DateTime endTime, {
-    int slotMinutes = defaultSlotMinutes,
-  }) {
-    final startUtc = startTime.toUtc();
-    final endUtc = endTime.toUtc();
-    if (!endUtc.isAfter(startUtc)) return const [];
-
-    final alignedMinute = (startUtc.minute ~/ slotMinutes) * slotMinutes;
-    var cursor = DateTime.utc(
-      startUtc.year,
-      startUtc.month,
-      startUtc.day,
-      startUtc.hour,
-      alignedMinute,
-    );
-
-    final slots = <SlotLockSpec>[];
-    while (cursor.isBefore(endUtc)) {
-      slots.add(
-        SlotLockSpec(
-          id: slotLockId(roomId, cursor),
-          slotStart: cursor,
-        ),
-      );
-      cursor = cursor.add(Duration(minutes: slotMinutes));
-    }
-    return slots;
-  }
+  DocumentReference<Map<String, dynamic>> _dayRef(String roomId, int day) =>
+      _roomsCollection.doc(roomId).collection('days').doc(day.toString());
 
   static bool _holdsSlots(BookingStatus status) =>
       status == BookingStatus.pending || status == BookingStatus.confirmed;
+
+  static bool _holdsStatusString(String? status) =>
+      status == BookingStatus.pending.name ||
+      status == BookingStatus.confirmed.name;
 
   static bool _isTerminalStatus(String? status) =>
       status == BookingStatus.cancelled.name ||
       status == BookingStatus.rejected.name ||
       status == BookingStatus.completed.name ||
       status == BookingStatus.noShow.name;
-
-  static bool _blocksOtherBookings(String? status) =>
-      status != BookingStatus.cancelled.name &&
-      status != BookingStatus.rejected.name &&
-      status != BookingStatus.noShow.name;
 
   // ---- Settings ----
   Future<AppSettings> fetchAppSettings() async {
@@ -188,165 +150,50 @@ class FirestoreService {
     }, SetOptions(merge: true));
   }
 
-  Future<void> upsertBooking(Booking booking) async {
-    await _bookingsCollection
-        .doc(booking.id)
-        .set(booking.toCloudMap(), SetOptions(merge: true));
-  }
-
-  /// Creates a booking and takes its 15-minute slot locks in one transaction.
+  /// Creates a booking and claims its slots in the room-day document atomically.
   Future<void> createBookingWithConflictCheck(Booking booking) async {
-    final bookingRef = _bookingsCollection.doc(booking.id);
-    final desiredSlots = _holdsSlots(booking.status)
-        ? slotLocksForRange(booking.roomId, booking.startTime, booking.endTime)
-        : const <SlotLockSpec>[];
-
-    await _firestore.runTransaction((transaction) async {
-      final overlappingQuery = _bookingsCollection
-          .where('roomId', isEqualTo: booking.roomId)
-          .where('startTime', isLessThan: booking.endTime.toUtc())
-          .where('endTime', isGreaterThan: booking.startTime.toUtc());
-
-      final overlappingSnapshot = await overlappingQuery.get();
-      final hasConflict = overlappingSnapshot.docs.any(
-        (doc) =>
-            doc.id != booking.id &&
-            _blocksOtherBookings(doc['status'] as String?),
-      );
-      if (hasConflict) {
-        throw BookingConflictException(
-            'Room already booked for the selected slot.');
-      }
-
-      await _rejectRevival(transaction, bookingRef, booking);
-
-      final locksToCreate = <SlotLockSpec>[];
-      for (final slot in desiredSlots) {
-        final lockSnap =
-            await transaction.get(_slotLocksCollection.doc(slot.id));
-        if (lockSnap.exists) {
-          if (lockSnap.data()?['bookingId'] != booking.id) {
-            throw BookingConflictException(
-                'Room already booked for the selected slot.');
-          }
-        } else {
-          locksToCreate.add(slot);
-        }
-      }
-
-      transaction.set(
-          bookingRef, booking.toCloudMap(), SetOptions(merge: true));
-      final nowUtc = DateTime.now().toUtc();
-      for (final slot in locksToCreate) {
-        transaction.set(_slotLocksCollection.doc(slot.id), {
-          'bookingId': booking.id,
-          'roomId': booking.roomId,
-          'userId': booking.userId,
-          'slotStart': slot.slotStart.toUtc(),
-          'createdAt': nowUtc,
-        });
-      }
-    });
+    final slotDay = SlotDay.of(booking.startTime, booking.endTime);
+    await _runSlotTransaction(
+      bookingId: booking.id,
+      rejectRevival: booking.status != BookingStatus.cancelled,
+      newRoomId: booking.roomId,
+      newDay: slotDay.day,
+      newSlots: _holdsSlots(booking.status) ? slotDay.slots.toSet() : const {},
+      writeBooking: (tx) {
+        tx.set(
+          _bookingsCollection.doc(booking.id),
+          {
+            ...booking.toCloudMap(),
+            'day': slotDay.day,
+            'slots': slotDay.slots,
+          },
+          SetOptions(merge: true),
+        );
+      },
+    );
   }
 
-  /// Moves/updates a booking, releasing removed locks and taking added locks
-  /// atomically in one transaction.
+  /// Moves/updates a booking, updating affected room-day documents atomically.
   Future<void> updateBookingWithConflictCheck(Booking booking) async {
-    final bookingRef = _bookingsCollection.doc(booking.id);
-    final newSlots = _holdsSlots(booking.status)
-        ? slotLocksForRange(booking.roomId, booking.startTime, booking.endTime)
-        : const <SlotLockSpec>[];
-    final newSlotIds = {for (final slot in newSlots) slot.id};
-
-    await _firestore.runTransaction((transaction) async {
-      final overlappingQuery = _bookingsCollection
-          .where('roomId', isEqualTo: booking.roomId)
-          .where('startTime', isLessThan: booking.endTime.toUtc())
-          .where('endTime', isGreaterThan: booking.startTime.toUtc());
-
-      final overlappingSnapshot = await overlappingQuery.get();
-      final hasConflict = overlappingSnapshot.docs.any(
-        (doc) =>
-            doc.id != booking.id &&
-            _blocksOtherBookings(doc['status'] as String?),
-      );
-      if (hasConflict) {
-        throw BookingConflictException(
-            'Room already booked for the selected slot.');
-      }
-
-      final currentSnap = await transaction.get(bookingRef);
-      if (booking.status != BookingStatus.cancelled &&
-          _isTerminalStatus(currentSnap.data()?['status'] as String?)) {
-        throw BookingCancelledException();
-      }
-
-      final oldData = currentSnap.data();
-      final oldSlots = (currentSnap.exists &&
-              oldData != null &&
-              oldData['roomId'] is String &&
-              oldData['startTime'] != null &&
-              oldData['endTime'] != null)
-          ? slotLocksForRange(
-              oldData['roomId'] as String,
-              Booking.fromCloudMap(booking.id, oldData).startTime,
-              Booking.fromCloudMap(booking.id, oldData).endTime,
-            )
-          : const <SlotLockSpec>[];
-
-      final locksToDelete = <DocumentReference<Map<String, dynamic>>>[];
-      for (final oldSlot in oldSlots) {
-        if (newSlotIds.contains(oldSlot.id)) continue;
-        final oldRef = _slotLocksCollection.doc(oldSlot.id);
-        final oldLockSnap = await transaction.get(oldRef);
-        if (oldLockSnap.exists &&
-            oldLockSnap.data()?['bookingId'] == booking.id) {
-          locksToDelete.add(oldRef);
-        }
-      }
-
-      final locksToCreate = <SlotLockSpec>[];
-      for (final slot in newSlots) {
-        final lockSnap =
-            await transaction.get(_slotLocksCollection.doc(slot.id));
-        if (lockSnap.exists) {
-          if (lockSnap.data()?['bookingId'] != booking.id) {
-            throw BookingConflictException(
-                'Room already booked for the selected slot.');
-          }
-        } else {
-          locksToCreate.add(slot);
-        }
-      }
-
-      transaction.set(
-          bookingRef, booking.toCloudMap(), SetOptions(merge: true));
-      for (final oldRef in locksToDelete) {
-        transaction.delete(oldRef);
-      }
-      final nowUtc = DateTime.now().toUtc();
-      for (final slot in locksToCreate) {
-        transaction.set(_slotLocksCollection.doc(slot.id), {
-          'bookingId': booking.id,
-          'roomId': booking.roomId,
-          'userId': booking.userId,
-          'slotStart': slot.slotStart.toUtc(),
-          'createdAt': nowUtc,
-        });
-      }
-    });
-  }
-
-  Future<void> _rejectRevival(
-    Transaction transaction,
-    DocumentReference<Map<String, dynamic>> ref,
-    Booking booking,
-  ) async {
-    if (booking.status == BookingStatus.cancelled) return;
-    final current = await transaction.get(ref);
-    if (_isTerminalStatus(current.data()?['status'] as String?)) {
-      throw BookingCancelledException();
-    }
+    final slotDay = SlotDay.of(booking.startTime, booking.endTime);
+    await _runSlotTransaction(
+      bookingId: booking.id,
+      rejectRevival: booking.status != BookingStatus.cancelled,
+      newRoomId: booking.roomId,
+      newDay: slotDay.day,
+      newSlots: _holdsSlots(booking.status) ? slotDay.slots.toSet() : const {},
+      writeBooking: (tx) {
+        tx.set(
+          _bookingsCollection.doc(booking.id),
+          {
+            ...booking.toCloudMap(),
+            'day': slotDay.day,
+            'slots': slotDay.slots,
+          },
+          SetOptions(merge: true),
+        );
+      },
+    );
   }
 
   Future<void> updateBookingStatus(
@@ -355,49 +202,23 @@ class FirestoreService {
     bool? checkedIn,
     DateTime? updatedAt,
   }) async {
-    final bookingRef = _bookingsCollection.doc(bookingId);
-    final releaseLocks = !_holdsSlots(status);
+    final updates = <String, dynamic>{
+      'status': status.name,
+      'updatedAt': (updatedAt ?? DateTime.now()).toUtc(),
+    };
+    if (checkedIn != null) {
+      updates['checkedIn'] = checkedIn;
+    }
 
-    await _firestore.runTransaction((transaction) async {
-      final snap = await transaction.get(bookingRef);
-      final data = snap.data();
-
-      final locksToDelete = <DocumentReference<Map<String, dynamic>>>[];
-      if (releaseLocks &&
-          snap.exists &&
-          data != null &&
-          data['roomId'] is String &&
-          data['startTime'] != null &&
-          data['endTime'] != null) {
-        final existing = Booking.fromCloudMap(bookingId, data);
-        for (final slot in slotLocksForRange(
-            existing.roomId, existing.startTime, existing.endTime)) {
-          final lockRef = _slotLocksCollection.doc(slot.id);
-          final lockSnap = await transaction.get(lockRef);
-          if (lockSnap.exists && lockSnap.data()?['bookingId'] == bookingId) {
-            locksToDelete.add(lockRef);
-          }
-        }
-      }
-
-      final updates = <String, dynamic>{
-        'status': status.name,
-        'updatedAt': (updatedAt ?? DateTime.now()).toUtc(),
-      };
-      if (checkedIn != null) {
-        updates['checkedIn'] = checkedIn;
-      }
-
-      if (!snap.exists) {
-        // Cloud doc is absent; never write a partial document.
-        return;
-      } else {
-        transaction.update(bookingRef, updates);
-      }
-      for (final lockRef in locksToDelete) {
-        transaction.delete(lockRef);
-      }
-    });
+    await _runSlotTransaction(
+      bookingId: bookingId,
+      requireExisting: true,
+      keepExistingSlotsIfHeld: _holdsSlots(status),
+      newSlots: const {},
+      writeBooking: (tx) {
+        tx.update(_bookingsCollection.doc(bookingId), updates);
+      },
+    );
   }
 
   /// Marks a confirmed booking as checked in.
@@ -408,48 +229,197 @@ class FirestoreService {
     });
   }
 
-  /// Deletes a booking and any associated slot locks. A booking that is already
-  /// gone counts as deleted.
+  /// Deletes a booking and releases its slots. A booking that is already gone
+  /// counts as deleted.
   Future<void> deleteBooking(String id) async {
-    final ref = _bookingsCollection.doc(id);
-    try {
-      final existingSnap = await ref.get();
-      await ref.delete();
-      final data = existingSnap.data();
-      if (existingSnap.exists &&
-          data != null &&
-          data['roomId'] is String &&
-          data['startTime'] != null &&
-          data['endTime'] != null) {
-        final existing = Booking.fromCloudMap(id, data);
-        await _deleteSlotLocksForBooking(existing);
+    await _runSlotTransaction(
+      bookingId: id,
+      requireExisting: true,
+      newSlots: const {},
+      writeBooking: (tx) {
+        tx.delete(_bookingsCollection.doc(id));
+      },
+    );
+  }
+
+  Future<void> _runSlotTransaction({
+    required String bookingId,
+    required void Function(Transaction tx) writeBooking,
+    bool rejectRevival = false,
+    bool requireExisting = false,
+    bool keepExistingSlotsIfHeld = false,
+    String? newRoomId,
+    int? newDay,
+    Set<int> newSlots = const {},
+  }) async {
+    final bookingRef = _bookingsCollection.doc(bookingId);
+    var unchangedRefusals = 0;
+
+    for (var attempt = 1; attempt <= _maxTransactionAttempts; attempt++) {
+      final readDayRefs = <({String roomId, int day}),
+          ({DocumentReference<Map<String, dynamic>> ref, List<int>? taken})>{};
+      var attemptOldRoomId = '';
+      var attemptOldDay = 0;
+      var attemptOldSlots = <int>{};
+      var attemptNewRoomId = newRoomId;
+      var attemptNewDay = newDay;
+      var attemptNewSlots = newSlots;
+
+      try {
+        await _firestore.runTransaction((transaction) async {
+          final bookingSnap = await transaction.get(bookingRef);
+          if (requireExisting && !bookingSnap.exists) {
+            return;
+          }
+
+          final data = bookingSnap.data();
+          if (rejectRevival && _isTerminalStatus(data?['status'] as String?)) {
+            throw BookingCancelledException();
+          }
+
+          final oldHeld = _extractHeldSlots(data);
+          attemptOldRoomId = oldHeld.roomId;
+          attemptOldDay = oldHeld.day;
+          attemptOldSlots = oldHeld.slots;
+
+          if (keepExistingSlotsIfHeld) {
+            attemptNewRoomId = oldHeld.roomId;
+            attemptNewDay = oldHeld.day;
+            attemptNewSlots = oldHeld.slots;
+          }
+
+          final affectedKeys = <({String roomId, int day})>{
+            if (attemptOldSlots.isNotEmpty)
+              (roomId: attemptOldRoomId, day: attemptOldDay),
+            if (attemptNewSlots.isNotEmpty &&
+                attemptNewRoomId != null &&
+                attemptNewDay != null)
+              (roomId: attemptNewRoomId!, day: attemptNewDay!),
+          };
+
+          final dayWrites =
+              <DocumentReference<Map<String, dynamic>>, List<int>>{};
+
+          for (final key in affectedKeys) {
+            final ref = _dayRef(key.roomId, key.day);
+            final daySnap = await transaction.get(ref);
+            final rawTaken = daySnap.data()?['taken'] as List?;
+            final readList = rawTaken?.cast<int>().toList();
+            readDayRefs[key] = (ref: ref, taken: readList);
+
+            final takenSet = readList?.toSet() ?? <int>{};
+            final oldForDay =
+                (attemptOldRoomId == key.roomId && attemptOldDay == key.day)
+                    ? attemptOldSlots
+                    : const <int>{};
+            final newForDay =
+                (attemptNewRoomId == key.roomId && attemptNewDay == key.day)
+                    ? attemptNewSlots
+                    : const <int>{};
+
+            final rest = takenSet.difference(oldForDay);
+            if (rest.intersection(newForDay).isNotEmpty) {
+              throw BookingConflictException(
+                'Room already booked for the selected slot.',
+              );
+            }
+
+            final updated = rest.union(newForDay).toList()..sort();
+            if (!_setEquals(takenSet, rest.union(newForDay))) {
+              dayWrites[ref] = updated;
+            }
+          }
+
+          writeBooking(transaction);
+          for (final entry in dayWrites.entries) {
+            transaction.set(entry.key, {
+              'taken': entry.value,
+              'lastBooking': bookingId,
+            });
+          }
+        });
+        return;
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow;
+
+        var anyDayChanged = false;
+        for (final entry in readDayRefs.entries) {
+          final key = entry.key;
+          final serverSnap = await entry.value.ref.get(
+            const GetOptions(source: Source.server),
+          );
+          final serverList =
+              (serverSnap.data()?['taken'] as List?)?.cast<int>().toList();
+          final serverSet = serverList?.toSet() ?? <int>{};
+
+          final oldForDay =
+              (attemptOldRoomId == key.roomId && attemptOldDay == key.day)
+                  ? attemptOldSlots
+                  : const <int>{};
+          final newForDay =
+              (attemptNewRoomId == key.roomId && attemptNewDay == key.day)
+                  ? attemptNewSlots
+                  : const <int>{};
+
+          if (serverSet
+              .difference(oldForDay)
+              .intersection(newForDay)
+              .isNotEmpty) {
+            throw BookingConflictException(
+              'Room already booked for the selected slot.',
+            );
+          }
+
+          if (!_listEquals(entry.value.taken, serverList)) {
+            anyDayChanged = true;
+          }
+        }
+
+        if (anyDayChanged) {
+          if (attempt == _maxTransactionAttempts) {
+            throw FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'aborted',
+            );
+          }
+          final jitterMs = (50 + _random.nextInt(201)) * attempt;
+          await _delay(Duration(milliseconds: jitterMs));
+          continue;
+        }
+
+        unchangedRefusals++;
+        if (unchangedRefusals >= 2 || attempt == _maxTransactionAttempts) {
+          rethrow;
+        }
       }
-    } on FirebaseException catch (e) {
-      if (e.code == 'not-found') return;
-      // The owner rule reads the document, so a missing one is denied.
-      if (e.code != 'permission-denied') rethrow;
-      final current = await ref.get(const GetOptions(source: Source.server));
-      if (current.exists) rethrow;
     }
   }
 
-  Future<void> _deleteSlotLocksForBooking(Booking booking) async {
-    final slots =
-        slotLocksForRange(booking.roomId, booking.startTime, booking.endTime);
-    if (slots.isEmpty) return;
-    final batch = _firestore.batch();
-    var hasDeletes = false;
-    for (final slot in slots) {
-      final lockRef = _slotLocksCollection.doc(slot.id);
-      final lockSnap = await lockRef.get();
-      if (lockSnap.exists && lockSnap.data()?['bookingId'] == booking.id) {
-        batch.delete(lockRef);
-        hasDeletes = true;
-      }
+  static ({String roomId, int day, Set<int> slots}) _extractHeldSlots(
+    Map<String, dynamic>? data,
+  ) {
+    if (data == null || !_holdsStatusString(data['status'] as String?)) {
+      return (roomId: '', day: 0, slots: const {});
     }
-    if (hasDeletes) {
-      await batch.commit();
+    final roomId = data['roomId'];
+    final day = data['day'];
+    final slots = data['slots'];
+    if (roomId is! String || day is! int || slots is! List) {
+      return (roomId: '', day: 0, slots: const {});
     }
+    return (roomId: roomId, day: day, slots: slots.cast<int>().toSet());
+  }
+
+  static bool _setEquals(Set<int> a, Set<int> b) =>
+      a.length == b.length && a.containsAll(b);
+
+  static bool _listEquals(List<int>? a, List<int>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   Future<void> sendNotification({

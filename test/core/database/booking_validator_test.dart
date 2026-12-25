@@ -32,5 +32,52 @@ void main() {
 
       expect(utcResult, equals(localResult));
     });
+
+    test('rejects bookings that cross site midnight', () {
+      const settings = AppSettings(
+        businessStartHour: 0,
+        businessEndHour: 24,
+        maxBookingMinutes: 240,
+        bookingHorizonDays: 30,
+      );
+      // 2026-06-15 23:45..2026-06-16 00:15 site local = 18:15..18:45 UTC
+      final start = DateTime.utc(2026, 6, 15, 18, 15);
+      final end = DateTime.utc(2026, 6, 15, 18, 45);
+      final now = DateTime.utc(2026, 6, 15, 12, 0);
+
+      final result = BookingValidator.validate(
+        start: start,
+        end: end,
+        settings: settings,
+        now: now,
+      );
+      expect(result, 'Bookings cannot cross midnight.');
+    });
+
+    test('rejects unaligned booking exceeding maxBookingMinutes in whole slots',
+        () {
+      const settings = AppSettings(
+        businessStartHour: 0,
+        businessEndHour: 24,
+        maxBookingMinutes: 60,
+        bookingHorizonDays: 30,
+      );
+      // 60 minutes (09:05..10:05 site local = 03:35..04:35 UTC) spans 5 slots
+      // (09:00..10:15), exceeding ceil(60/15) = 4 slots.
+      final start = DateTime.utc(2026, 6, 15, 3, 35);
+      final end = DateTime.utc(2026, 6, 15, 4, 35);
+      final now = DateTime.utc(2026, 6, 15, 0, 0);
+
+      final result = BookingValidator.validate(
+        start: start,
+        end: end,
+        settings: settings,
+        now: now,
+      );
+      expect(
+        result,
+        'Bookings cannot exceed 60 minutes, counted in whole 15-minute slots.',
+      );
+    });
   });
 }

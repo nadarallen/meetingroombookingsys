@@ -112,7 +112,9 @@ void main() {
       tester,
       Navigator(
         onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) => const NewBookingPage(),
+          builder: (_) => NewBookingPage(
+            clock: () => DateTime(2030, 1, 1, 10),
+          ),
         ),
       ),
       authViewModel: authVm,

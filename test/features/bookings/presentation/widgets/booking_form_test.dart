@@ -111,7 +111,12 @@ void main() {
     final sync = _MockSyncManager();
     final saving = Completer<void>();
     when(() => sync.createBooking(any())).thenAnswer((_) => saving.future);
-    await pump(tester, const NewBookingPage(), database(), sync);
+    await pump(
+      tester,
+      NewBookingPage(clock: () => DateTime(2030, 1, 1, 10)),
+      database(),
+      sync,
+    );
 
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Title'), 'Planning');

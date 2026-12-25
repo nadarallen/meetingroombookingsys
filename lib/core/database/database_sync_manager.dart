@@ -610,7 +610,7 @@ class DatabaseSyncManager {
   }
 
   /// Transitions confirmed bookings whose check-in window elapsed (`noShow`) or
-  /// whose end time has passed (`completed`), releasing slot locks.
+  /// whose end time has passed (`completed`), releasing their slots.
   Future<void> reconcileBookingLifecycles({
     String? userId,
     DateTime? now,

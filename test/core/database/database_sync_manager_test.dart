@@ -7,6 +7,7 @@ import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
+import 'package:meeting_room_booking/core/database/slot_day.dart';
 import 'package:meeting_room_booking/features/ml/services/analytics_service.dart';
 import 'package:meeting_room_booking/features/ml/services/recommendation_service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -56,7 +57,7 @@ void main() {
         'description': '4K Display',
       });
       await remoteService.upsertUser(anAppUser(id: 'u-1'));
-      await remoteService.upsertBooking(
+      await remoteService.createBookingWithConflictCheck(
         aBooking(
           id: 'b-1',
           roomId: 'r-1',
@@ -153,7 +154,7 @@ void main() {
       await localDb.upsertUser(anAppUser(id: 'user-1'));
       final booking = aBooking(id: 'b-1', status: BookingStatus.pending);
       await localDb.upsertBooking(booking);
-      await remoteService.upsertBooking(booking);
+      await remoteService.createBookingWithConflictCheck(booking);
 
       await syncManager.updateBookingStatus('b-1', BookingStatus.cancelled);
 
@@ -208,7 +209,7 @@ void main() {
 
       await remoteService.upsertRoom(aRoom(id: 'r-live', name: 'Live Room'));
       await remoteService.upsertUser(anAppUser(id: 'u-live'));
-      await remoteService.upsertBooking(
+      await remoteService.createBookingWithConflictCheck(
         aBooking(
           id: 'b-live',
           roomId: 'r-live',
@@ -380,7 +381,7 @@ void main() {
         (await firestore.collection('bookings').doc(id).get()).exists;
 
     Future<void> seedTombstone(String id) async {
-      await remoteService.upsertBooking(aBooking(id: id));
+      await remoteService.createBookingWithConflictCheck(aBooking(id: id));
       await localDb.upsertBooking(
         aBooking(id: id, syncStatus: SyncStatus.pendingDelete),
       );
@@ -499,8 +500,11 @@ void main() {
         offlineManager().updateBookingStatus('b-c', BookingStatus.cancelled),
         throwsA(isA<FirebaseException>()),
       );
-      // Another booking has since taken an overlapping slot in the cloud.
-      await remoteService.upsertBooking(aBooking(id: 'b-other'));
+      // An overlapping cloud booking without slots, such as one made before the
+      // day documents existed, must not block the cancellation.
+      await firestore
+          .doc('bookings/b-other')
+          .set(aBooking(id: 'b-other').toCloudMap());
 
       await syncManager.syncFromCloud();
       await syncManager.pushPendingChanges();
@@ -515,9 +519,9 @@ void main() {
         () async {
       final booking = aBooking(id: 'b-r', syncStatus: SyncStatus.pendingUp);
       await localDb.upsertBooking(booking);
-      await remoteService.upsertBooking(
-        booking.copyWith(status: BookingStatus.cancelled),
-      );
+      await firestore.collection('bookings').doc('b-r').set(
+            booking.copyWith(status: BookingStatus.cancelled).toCloudMap(),
+          );
 
       await syncManager.pushPendingChanges();
 
@@ -710,11 +714,16 @@ void main() {
       ]);
 
       // Cloud has stale title for b-unsent-edit, plus a new remote booking, and lacks b-cloud-deleted.
-      await remoteService.upsertBooking(
+      await remoteService.createBookingWithConflictCheck(
         aBooking(id: 'b-unsent-edit', title: 'Stale Cloud Title'),
       );
-      await remoteService.upsertBooking(
-        aBooking(id: 'b-cloud-new', title: 'Created Elsewhere'),
+      await remoteService.createBookingWithConflictCheck(
+        aBooking(
+          id: 'b-cloud-new',
+          title: 'Created Elsewhere',
+          startTime: DateTime.utc(2026, 6, 15, 11, 0),
+          endTime: DateTime.utc(2026, 6, 15, 12, 0),
+        ),
       );
 
       await syncManager.syncFromCloud();
@@ -756,6 +765,10 @@ void main() {
 
         final start = DateTime.utc(2026, 7, 1, 9, 0);
         final end = DateTime.utc(2026, 7, 1, 9, 30);
+        final slotDay = SlotDay.of(start, end);
+        Future<Object?> takenSlots() async =>
+            (await firestore.doc('rooms/room-1/days/${slotDay.day}').get())
+                .data()?['taken'];
         await syncManager.createBooking(
           aBooking(
             id: 'b-app-1',
@@ -769,26 +782,18 @@ void main() {
         expect((await localDb.getBookingById('b-app-1'))?.status,
             BookingStatus.pending);
         expect(
-          (await firestore
-                  .collection('slotLocks')
-                  .doc('room-1_202607010900')
-                  .get())
-              .exists,
-          isTrue,
+          await takenSlots(),
+          slotDay.slots,
         );
 
-        // Rejecting frees the slot lock.
+        // Rejecting frees the slots.
         await syncManager.updateBookingStatus(
             'b-app-1', BookingStatus.rejected);
         expect((await localDb.getBookingById('b-app-1'))?.status,
             BookingStatus.rejected);
         expect(
-          (await firestore
-                  .collection('slotLocks')
-                  .doc('room-1_202607010900')
-                  .get())
-              .exists,
-          isFalse,
+          await takenSlots(),
+          isEmpty,
         );
 
         // Another pending booking can now use the freed slot and be approved.
@@ -853,11 +858,10 @@ void main() {
             BookingStatus.noShow);
         expect(
           (await firestore
-                  .collection('slotLocks')
-                  .doc('room-1_202607011000')
+                  .doc('rooms/room-1/days/${SlotDay.of(t0, t0).day}')
                   .get())
-              .exists,
-          isFalse,
+              .data()?['taken'],
+          isEmpty,
         );
       });
 
@@ -1024,7 +1028,7 @@ void main() {
     });
 
     test(
-        'M4: cancelled offline create pushes cancellation to cloud and releases locks',
+        'M4: cancelled offline create pushes cancellation to cloud and releases slots',
         () async {
       final t0 = DateTime.now().add(const Duration(days: 1));
       final start = DateTime(t0.year, t0.month, t0.day, 10, 0);
@@ -1050,11 +1054,10 @@ void main() {
 
       final cloudDoc = await firestore.collection('bookings').doc('b-m4').get();
       expect(cloudDoc.data()?['status'], 'cancelled');
-      final locks = await firestore
-          .collection('slotLocks')
-          .where('bookingId', isEqualTo: 'b-m4')
+      final dayDoc = await firestore
+          .doc('rooms/r-1/days/${SlotDay.of(start, end).day}')
           .get();
-      expect(locks.docs, isEmpty);
+      expect(dayDoc.data()?['taken'], isEmpty);
       final local = await localDb.getBookingById('b-m4');
       expect(local?.status, BookingStatus.cancelled);
       expect(local?.syncStatus, SyncStatus.synced);
@@ -1325,7 +1328,7 @@ void main() {
         syncStatus: SyncStatus.synced,
       );
       await localDb.upsertBooking(confirmed);
-      await remoteService.upsertBooking(confirmed);
+      await remoteService.createBookingWithConflictCheck(confirmed);
 
       await syncManager.updateBooking(confirmed.copyWith(title: 'Renamed'));
       expect((await localDb.getBookingById('b-app-title'))?.status,

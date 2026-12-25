@@ -6,6 +6,7 @@ import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
+import 'package:meeting_room_booking/core/database/slot_day.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/viewmodels/booking_view_model.dart';
 import 'package:meeting_room_booking/features/ml/services/analytics_service.dart';
 import 'package:meeting_room_booking/features/ml/services/noshow_predictor.dart';
@@ -440,11 +441,10 @@ void main() {
       );
       expect(
         (await firestore
-                .collection('slotLocks')
-                .doc('room-2_202607011100')
+                .doc('rooms/room-2/days/${SlotDay.of(start, start).day}')
                 .get())
-            .exists,
-        isFalse,
+            .data()?['taken'],
+        isEmpty,
       );
     });
 

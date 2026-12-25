@@ -4,33 +4,137 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
-// Already installed with fake_cloud_firestore; test-only.
-// ignore: depend_on_referenced_packages
-import 'package:mock_exceptions/mock_exceptions.dart';
+import 'package:meeting_room_booking/core/database/slot_day.dart';
 
 import '../../helpers/test_helpers.dart';
+
+class _ReadOnlyTransaction implements Transaction {
+  _ReadOnlyTransaction(this._inner);
+  final Transaction _inner;
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) =>
+      _inner.get(documentReference);
+
+  @override
+  Transaction delete(DocumentReference<Object?> documentReference) => this;
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) =>
+      this;
+
+  @override
+  Transaction update(
+    DocumentReference<Object?> documentReference,
+    Map<Object, Object?> data,
+  ) =>
+      this;
+}
+
+class _ScriptedTransactionFirestore extends FakeFirebaseFirestore {
+  _ScriptedTransactionFirestore({
+    required this.failCount,
+    this.onPermissionDenied,
+  });
+
+  final int failCount;
+  final Future<void> Function(int attempt, FakeFirebaseFirestore db)?
+      onPermissionDenied;
+  int attempts = 0;
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    attempts++;
+    if (attempts <= failCount) {
+      // Simulate a rejected transaction: allow reads, discard writes, then
+      // throw permission-denied.
+      try {
+        await super.runTransaction(
+          (tx) async {
+            await transactionHandler(_ReadOnlyTransaction(tx));
+            throw FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+            );
+          },
+          timeout: timeout,
+          maxAttempts: maxAttempts,
+        );
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow;
+        if (onPermissionDenied != null) {
+          await onPermissionDenied!(attempts, this);
+        }
+        rethrow;
+      }
+    }
+    return super.runTransaction(
+      transactionHandler,
+      timeout: timeout,
+      maxAttempts: maxAttempts,
+    );
+  }
+}
 
 void main() {
   late FakeFirebaseFirestore firestore;
   late FirestoreService service;
 
+  Future<void> noDelay(Duration _) async {}
+
   setUp(() {
     firestore = fakeFirestore();
-    service = FirestoreService(firestore: firestore);
+    service = FirestoreService(firestore: firestore, delay: noDelay);
   });
 
+  Future<Map<String, dynamic>?> getDayDoc(String roomId, int day) async {
+    final snap = await firestore
+        .collection('rooms')
+        .doc(roomId)
+        .collection('days')
+        .doc(day.toString())
+        .get();
+    return snap.data();
+  }
+
   group('FirestoreService', () {
-    test('createBooking writes to bookings collection', () async {
-      final booking = aBooking(id: 'b-1', title: 'Architecture Sync');
+    test('createBooking writes booking fields (day, slots) and day document',
+        () async {
+      final start = DateTime.utc(2026, 6, 15, 3, 30);
+      final end = DateTime.utc(2026, 6, 15, 4, 30);
+      final booking = aBooking(
+        id: 'b-1',
+        roomId: 'room-1',
+        title: 'Architecture Sync',
+        startTime: start,
+        endTime: end,
+      );
+      final expected = SlotDay.of(start, end);
 
       await service.createBookingWithConflictCheck(booking);
 
       final doc = await firestore.collection('bookings').doc('b-1').get();
       expect(doc.exists, isTrue);
-      expect(doc.data()?['roomId'], booking.roomId);
+      expect(doc.data()?['roomId'], 'room-1');
       expect(doc.data()?['userId'], booking.userId);
       expect(doc.data()?['title'], 'Architecture Sync');
       expect(doc.data()?['status'], 'confirmed');
+      expect(doc.data()?['day'], expected.day);
+      expect(doc.data()?['slots'], expected.slots);
+
+      final dayDoc = await getDayDoc('room-1', expected.day);
+      expect(dayDoc?['taken'], expected.slots);
+      expect(dayDoc?['lastBooking'], 'b-1');
     });
 
     test('createBooking conflict throws BookingConflictException', () async {
@@ -55,6 +159,49 @@ void main() {
         ),
         throwsA(isA<BookingConflictException>()),
       );
+    });
+
+    test('adjacent bookings on the same room and day succeed', () async {
+      final base = DateTime.utc(2026, 6, 15, 3, 30);
+      await service.createBookingWithConflictCheck(
+        aBooking(
+          id: 'b-1',
+          roomId: 'room-1',
+          startTime: base,
+          endTime: base.add(const Duration(minutes: 30)),
+        ),
+      );
+      await service.createBookingWithConflictCheck(
+        aBooking(
+          id: 'b-2',
+          roomId: 'room-1',
+          startTime: base.add(const Duration(minutes: 30)),
+          endTime: base.add(const Duration(minutes: 60)),
+        ),
+      );
+
+      final sd = SlotDay.of(base, base.add(const Duration(minutes: 60)));
+      final dayDoc = await getDayDoc('room-1', sd.day);
+      expect(dayDoc?['taken'], sd.slots);
+      expect(dayDoc?['lastBooking'], 'b-2');
+    });
+
+    test('re-sending an accepted create is harmless', () async {
+      final start = DateTime.utc(2026, 6, 15, 3, 30);
+      final end = DateTime.utc(2026, 6, 15, 4, 0);
+      final booking = aBooking(
+        id: 'b-1',
+        roomId: 'room-1',
+        startTime: start,
+        endTime: end,
+      );
+
+      await service.createBookingWithConflictCheck(booking);
+      await service.createBookingWithConflictCheck(booking);
+
+      final sd = SlotDay.of(start, end);
+      final dayDoc = await getDayDoc('room-1', sd.day);
+      expect(dayDoc?['taken'], sd.slots);
     });
 
     test('cancelled booking does not cause conflict on createBooking',
@@ -98,7 +245,7 @@ void main() {
 
     test('updateBookingStatus updates status and updatedAt', () async {
       final booking = aBooking(id: 'b-1', status: BookingStatus.pending);
-      await service.upsertBooking(booking);
+      await service.createBookingWithConflictCheck(booking);
 
       final updatedAt = DateTime.utc(2026, 6, 15, 12, 0);
       await service.updateBookingStatus(
@@ -123,162 +270,293 @@ void main() {
       expect(doc.exists, isFalse);
     });
 
-    test('deleteBooking: a denied delete only fails if the booking exists',
-        () async {
-      // The owner rule also denies deleting a document that doesn't exist.
-      Future<void> delete(String id) {
-        whenCalling(Invocation.method(#delete, null))
-            .on(firestore.collection('bookings').doc(id))
-            .thenThrow(FirebaseException(
-                plugin: 'cloud_firestore', code: 'permission-denied'));
-        return service.deleteBooking(id);
-      }
-
-      await firestore.collection('bookings').doc('b-kept').set({'status': 'x'});
-
-      await expectLater(delete('b-kept'), throwsA(isA<FirebaseException>()));
-      await delete('b-missing');
-    });
-  });
-
-  test('a booking read back from Firestore keeps its start and end times',
-      () async {
-    final start = DateTime.utc(2030, 5, 6, 9, 30);
-    final end = DateTime.utc(2030, 5, 6, 10, 45);
-    await service.upsertBooking(
-      aBooking(id: 'b-times', startTime: start, endTime: end),
-    );
-
-    final stored = await firestore.collection('bookings').doc('b-times').get();
-    expect(stored.data()!['startTime'], isA<Timestamp>());
-
-    final bookings = await service.fetchBookings();
-    final readBack = bookings.singleWhere((b) => b.id == 'b-times');
-    expect(readBack.startTime.toUtc(), start);
-    expect(readBack.endTime.toUtc(), end);
-  });
-
-  group('slotLocks and settings', () {
     test(
-        'createBooking takes 15-minute slotLocks and rejects slot lock collision',
+        'deleteBooking: missing booking counts as deleted, denied existing fails',
         () async {
-      final start = DateTime.utc(2026, 7, 1, 9, 0);
-      final end = DateTime.utc(2026, 7, 1, 9, 45);
+      await service.deleteBooking('b-missing');
+
+      final scripted = _ScriptedTransactionFirestore(failCount: 2);
+      final scriptedService =
+          FirestoreService(firestore: scripted, delay: noDelay);
+      await scripted
+          .collection('bookings')
+          .doc('b-kept')
+          .set({'status': 'confirmed'});
+
+      await expectLater(
+        scriptedService.deleteBooking('b-kept'),
+        throwsA(isA<FirebaseException>()
+            .having((e) => e.code, 'code', 'permission-denied')),
+      );
+    });
+
+    test('a booking read back from Firestore keeps its start and end times',
+        () async {
+      final start = DateTime.utc(2030, 5, 6, 9, 30);
+      final end = DateTime.utc(2030, 5, 6, 10, 45);
       await service.createBookingWithConflictCheck(
-        aBooking(
-          id: 'b-lock-1',
-          roomId: 'room-1',
-          startTime: start,
-          endTime: end,
-          status: BookingStatus.confirmed,
-        ),
+        aBooking(id: 'b-times', startTime: start, endTime: end),
       );
 
-      final lock00 = await firestore
-          .collection('slotLocks')
-          .doc('room-1_202607010900')
-          .get();
-      final lock15 = await firestore
-          .collection('slotLocks')
-          .doc('room-1_202607010915')
-          .get();
-      final lock30 = await firestore
-          .collection('slotLocks')
-          .doc('room-1_202607010930')
-          .get();
-      final lock45 = await firestore
-          .collection('slotLocks')
-          .doc('room-1_202607010945')
-          .get();
+      final stored =
+          await firestore.collection('bookings').doc('b-times').get();
+      expect(stored.data()!['startTime'], isA<Timestamp>());
 
-      expect(lock00.exists, isTrue);
-      expect(lock00.data()?['bookingId'], 'b-lock-1');
-      expect(lock15.exists, isTrue);
-      expect(lock30.exists, isTrue);
-      expect(lock45.exists, isFalse);
+      final bookings = await service.fetchBookings();
+      final readBack = bookings.singleWhere((b) => b.id == 'b-times');
+      expect(readBack.startTime.toUtc(), start);
+      expect(readBack.endTime.toUtc(), end);
     });
+  });
 
-    test('lock release on cancel and move', () async {
-      final start = DateTime.utc(2026, 7, 1, 9, 0);
-      final end = DateTime.utc(2026, 7, 1, 10, 0);
+  group('day document moves and releases', () {
+    test('move same day, other day, and other room', () async {
+      final start = DateTime.utc(2026, 7, 1, 3, 30);
+      final end = DateTime.utc(2026, 7, 1, 4, 30);
       final booking = aBooking(
         id: 'b-move',
         roomId: 'room-1',
         startTime: start,
         endTime: end,
-        status: BookingStatus.confirmed,
       );
       await service.createBookingWithConflictCheck(booking);
 
-      // Move 09:00-10:00 -> 09:30-10:30: 09:00/09:15 released, 09:30/09:45 kept, 10:00/10:15 added.
+      // Move same day: +30 min
+      final sameDayStart = start.add(const Duration(minutes: 30));
+      final sameDayEnd = end.add(const Duration(minutes: 30));
+      await service.updateBookingWithConflictCheck(
+        booking.copyWith(startTime: sameDayStart, endTime: sameDayEnd),
+      );
+      final sd1 = SlotDay.of(sameDayStart, sameDayEnd);
+      expect((await getDayDoc('room-1', sd1.day))?['taken'], sd1.slots);
+
+      // Move other day
+      final nextDayStart = sameDayStart.add(const Duration(days: 1));
+      final nextDayEnd = sameDayEnd.add(const Duration(days: 1));
+      await service.updateBookingWithConflictCheck(
+        booking.copyWith(startTime: nextDayStart, endTime: nextDayEnd),
+      );
+      final sd2 = SlotDay.of(nextDayStart, nextDayEnd);
+      expect((await getDayDoc('room-1', sd1.day))?['taken'], isEmpty);
+      expect((await getDayDoc('room-1', sd2.day))?['taken'], sd2.slots);
+
+      // Move other room
       await service.updateBookingWithConflictCheck(
         booking.copyWith(
-          startTime: DateTime.utc(2026, 7, 1, 9, 30),
-          endTime: DateTime.utc(2026, 7, 1, 10, 30),
+          roomId: 'room-2',
+          startTime: nextDayStart,
+          endTime: nextDayEnd,
+        ),
+      );
+      expect((await getDayDoc('room-1', sd2.day))?['taken'], isEmpty);
+      expect((await getDayDoc('room-2', sd2.day))?['taken'], sd2.slots);
+    });
+
+    test('cancel, noShow, completed, and delete release only own slots',
+        () async {
+      final base = DateTime.utc(2026, 7, 1, 3, 30);
+      final sdOther = SlotDay.of(base, base.add(const Duration(minutes: 30)));
+      await service.createBookingWithConflictCheck(
+        aBooking(
+          id: 'b-other',
+          roomId: 'room-1',
+          startTime: base,
+          endTime: base.add(const Duration(minutes: 30)),
         ),
       );
 
-      expect(
-        (await firestore
-                .collection('slotLocks')
-                .doc('room-1_202607010900')
-                .get())
-            .exists,
-        isFalse,
-      );
-      expect(
-        (await firestore
-                .collection('slotLocks')
-                .doc('room-1_202607010915')
-                .get())
-            .exists,
-        isFalse,
-      );
-      expect(
-        (await firestore
-                .collection('slotLocks')
-                .doc('room-1_202607010930')
-                .get())
-            .exists,
-        isTrue,
-      );
-      expect(
-        (await firestore
-                .collection('slotLocks')
-                .doc('room-1_202607011000')
-                .get())
-            .exists,
-        isTrue,
-      );
-      expect(
-        (await firestore
-                .collection('slotLocks')
-                .doc('room-1_202607011015')
-                .get())
-            .exists,
-        isTrue,
-      );
+      for (final status in [
+        BookingStatus.cancelled,
+        BookingStatus.noShow,
+        BookingStatus.completed,
+      ]) {
+        final s = base.add(const Duration(minutes: 30));
+        final e = base.add(const Duration(minutes: 60));
+        final sdNew = SlotDay.of(s, e);
+        final id = 'b-rel-${status.name}';
+        await service.createBookingWithConflictCheck(
+          aBooking(id: id, roomId: 'room-1', startTime: s, endTime: e),
+        );
+        expect(
+          (await getDayDoc('room-1', sdOther.day))?['taken'],
+          [...sdOther.slots, ...sdNew.slots],
+        );
+        await service.updateBookingStatus(id, status);
+        expect(
+            (await getDayDoc('room-1', sdOther.day))?['taken'], sdOther.slots);
+      }
 
-      // Cancel releases remaining locks.
-      await service.updateBookingStatus('b-move', BookingStatus.cancelled);
-      expect(
-        (await firestore
-                .collection('slotLocks')
-                .doc('room-1_202607010930')
-                .get())
-            .exists,
-        isFalse,
+      // Delete releases own slots and keeps b-other's
+      final s = base.add(const Duration(minutes: 30));
+      final e = base.add(const Duration(minutes: 60));
+      final sdDel = SlotDay.of(s, e);
+      await service.createBookingWithConflictCheck(
+        aBooking(id: 'b-del', roomId: 'room-1', startTime: s, endTime: e),
       );
       expect(
-        (await firestore
-                .collection('slotLocks')
-                .doc('room-1_202607011015')
-                .get())
-            .exists,
-        isFalse,
+        (await getDayDoc('room-1', sdOther.day))?['taken'],
+        [...sdOther.slots, ...sdDel.slots],
       );
+      await service.deleteBooking('b-del');
+      expect((await getDayDoc('room-1', sdOther.day))?['taken'], sdOther.slots);
     });
 
+    test('title edit and check-in leave the day document alone', () async {
+      final start = DateTime.utc(2026, 7, 1, 3, 30);
+      final end = DateTime.utc(2026, 7, 1, 4, 0);
+      final booking = aBooking(
+        id: 'b-keep',
+        roomId: 'room-1',
+        title: 'Original',
+        startTime: start,
+        endTime: end,
+      );
+      await service.createBookingWithConflictCheck(booking);
+
+      // Seed a distinct lastBooking to verify the day doc is not rewritten.
+      final sd = SlotDay.of(start, end);
+      await firestore
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(sd.day.toString())
+          .set({'taken': sd.slots, 'lastBooking': 'sentinel'});
+
+      await service.updateBookingWithConflictCheck(
+        booking.copyWith(title: 'Renamed'),
+      );
+      expect((await getDayDoc('room-1', sd.day))?['lastBooking'], 'sentinel');
+
+      await service.checkInBooking('b-keep');
+      expect((await getDayDoc('room-1', sd.day))?['lastBooking'], 'sentinel');
+    });
+  });
+
+  group('transaction retry on permission-denied', () {
+    test('lost race then success', () async {
+      final start = DateTime.utc(2026, 7, 1, 3, 30);
+      final end = DateTime.utc(2026, 7, 1, 4, 0);
+      final sd = SlotDay.of(start, end);
+
+      final scripted = _ScriptedTransactionFirestore(
+        failCount: 1,
+        onPermissionDenied: (attempt, db) async {
+          // Another booking took unrelated slots on the same day.
+          await db
+              .collection('rooms')
+              .doc('room-1')
+              .collection('days')
+              .doc(sd.day.toString())
+              .set({
+            'taken': [0, 1],
+            'lastBooking': 'b-other',
+          });
+        },
+      );
+      final scriptedService =
+          FirestoreService(firestore: scripted, delay: noDelay);
+
+      await scriptedService.createBookingWithConflictCheck(
+        aBooking(id: 'b-win', roomId: 'room-1', startTime: start, endTime: end),
+      );
+
+      expect(scripted.attempts, 2);
+      final dayDoc = await scripted
+          .collection('rooms')
+          .doc('room-1')
+          .collection('days')
+          .doc(sd.day.toString())
+          .get();
+      expect(dayDoc.data()?['taken'], [0, 1, ...sd.slots]);
+    });
+
+    test('slot really taken gives BookingConflictException', () async {
+      final start = DateTime.utc(2026, 7, 1, 3, 30);
+      final end = DateTime.utc(2026, 7, 1, 4, 0);
+      final sd = SlotDay.of(start, end);
+
+      final scripted = _ScriptedTransactionFirestore(
+        failCount: 1,
+        onPermissionDenied: (attempt, db) async {
+          await db
+              .collection('rooms')
+              .doc('room-1')
+              .collection('days')
+              .doc(sd.day.toString())
+              .set({
+            'taken': sd.slots,
+            'lastBooking': 'b-other',
+          });
+        },
+      );
+      final scriptedService =
+          FirestoreService(firestore: scripted, delay: noDelay);
+
+      await expectLater(
+        scriptedService.createBookingWithConflictCheck(
+          aBooking(
+              id: 'b-lose', roomId: 'room-1', startTime: start, endTime: end),
+        ),
+        throwsA(isA<BookingConflictException>()),
+      );
+      expect(scripted.attempts, 1);
+    });
+
+    test('unchanged refusal rethrows permission-denied after 2 tries',
+        () async {
+      final start = DateTime.utc(2026, 7, 1, 3, 30);
+      final end = DateTime.utc(2026, 7, 1, 4, 0);
+
+      final scripted = _ScriptedTransactionFirestore(failCount: 5);
+      final scriptedService =
+          FirestoreService(firestore: scripted, delay: noDelay);
+
+      await expectLater(
+        scriptedService.createBookingWithConflictCheck(
+          aBooking(
+              id: 'b-deny', roomId: 'room-1', startTime: start, endTime: end),
+        ),
+        throwsA(isA<FirebaseException>()
+            .having((e) => e.code, 'code', 'permission-denied')),
+      );
+      expect(scripted.attempts, 2);
+    });
+
+    test('endless races give aborted', () async {
+      final start = DateTime.utc(2026, 7, 1, 3, 30);
+      final end = DateTime.utc(2026, 7, 1, 4, 0);
+      final sd = SlotDay.of(start, end);
+
+      final scripted = _ScriptedTransactionFirestore(
+        failCount: 10,
+        onPermissionDenied: (attempt, db) async {
+          await db
+              .collection('rooms')
+              .doc('room-1')
+              .collection('days')
+              .doc(sd.day.toString())
+              .set({
+            'taken': [attempt],
+            'lastBooking': 'b-other-$attempt',
+          });
+        },
+      );
+      final scriptedService =
+          FirestoreService(firestore: scripted, delay: noDelay);
+
+      await expectLater(
+        scriptedService.createBookingWithConflictCheck(
+          aBooking(
+              id: 'b-abort', roomId: 'room-1', startTime: start, endTime: end),
+        ),
+        throwsA(
+            isA<FirebaseException>().having((e) => e.code, 'code', 'aborted')),
+      );
+      expect(scripted.attempts, 8);
+    });
+  });
+
+  group('settings', () {
     test(
         'fetchAppSettings returns defaults when missing and reads stored values',
         () async {

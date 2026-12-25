@@ -1,4 +1,5 @@
 import 'models/app_settings.dart';
+import 'slot_day.dart';
 
 /// Thrown when a booking violates [AppSettings] scheduling limits.
 class BookingValidationException implements Exception {
@@ -32,6 +33,10 @@ class BookingValidator {
       return 'Start time cannot be in the past.';
     }
 
+    if (SlotDay.crossesMidnight(start, end)) {
+      return 'Bookings cannot cross midnight.';
+    }
+
     final localStart = start.toLocal();
     final localEnd = end.toLocal();
     final dayStart = DateTime(
@@ -53,6 +58,12 @@ class BookingValidator {
 
     if (end.difference(start).inMinutes > settings.maxBookingMinutes) {
       return 'Bookings cannot exceed ${settings.maxBookingMinutes} minutes.';
+    }
+
+    if (SlotDay.slotCount(start, end) >
+        (settings.maxBookingMinutes + 14) ~/ 15) {
+      return 'Bookings cannot exceed ${settings.maxBookingMinutes} minutes, '
+          'counted in whole 15-minute slots.';
     }
 
     final horizonEnd = clock.add(Duration(days: settings.bookingHorizonDays));

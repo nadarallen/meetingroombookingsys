@@ -11,10 +11,13 @@ import '../viewmodels/booking_view_model.dart';
 import '../widgets/booking_form.dart';
 
 class NewBookingPage extends StatefulWidget {
-  const NewBookingPage({super.key, this.initialRoomId});
+  const NewBookingPage({super.key, this.initialRoomId, this.clock});
 
   /// Preselected room, from `/bookings/new?roomId=`.
   final String? initialRoomId;
+
+  /// Optional clock override passed to [BookingForm] (for testing).
+  final DateTime Function()? clock;
 
   @override
   State<NewBookingPage> createState() => _NewBookingPageState();
@@ -70,6 +73,7 @@ class _NewBookingPageState extends State<NewBookingPage> {
     return BookingForm(
       rooms: rooms,
       initialRoomId: widget.initialRoomId,
+      clock: widget.clock ?? DateTime.now,
       submitLabel: 'Create Booking',
       submitIcon: Icons.check,
       onSubmit: (room, start, end, title, notes) async {
