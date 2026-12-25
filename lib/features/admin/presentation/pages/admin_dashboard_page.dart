@@ -1293,7 +1293,6 @@ class _SettingsTabState extends State<_SettingsTab> {
   late final TextEditingController _reminderController;
 
   ConfirmationMode _confirmationMode = ConfirmationMode.autoConfirmCheckIn;
-  int _slotSizeMinutes = 15;
   bool _loading = true;
   bool _saving = false;
 
@@ -1335,7 +1334,6 @@ class _SettingsTabState extends State<_SettingsTab> {
     if (!mounted) return;
     setState(() {
       _confirmationMode = settings.confirmationMode;
-      _slotSizeMinutes = settings.slotSizeMinutes;
       _startHourController.text = '${settings.businessStartHour}';
       _endHourController.text = '${settings.businessEndHour}';
       _maxMinutesController.text = '${settings.maxBookingMinutes}';
@@ -1364,7 +1362,6 @@ class _SettingsTabState extends State<_SettingsTab> {
       businessEndHour: endHour,
       maxBookingMinutes: int.parse(_maxMinutesController.text.trim()),
       bookingHorizonDays: int.parse(_horizonDaysController.text.trim()),
-      slotSizeMinutes: _slotSizeMinutes,
       confirmationMode: _confirmationMode,
       checkInWindowMinutes: int.parse(_checkInWindowController.text.trim()),
       reminderMinutesBefore: int.parse(_reminderController.text.trim()),
@@ -1548,6 +1545,8 @@ class _SettingsTabState extends State<_SettingsTab> {
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: 'Max booking (min)',
+                      helperText:
+                          'Counted in 15-minute slots. Applies to admins too.',
                       border: OutlineInputBorder(),
                     ),
                     validator: (v) =>
@@ -1568,26 +1567,6 @@ class _SettingsTabState extends State<_SettingsTab> {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              initialValue: [15, 30, 60].contains(_slotSizeMinutes)
-                  ? _slotSizeMinutes
-                  : 15,
-              decoration: const InputDecoration(
-                labelText: 'Slot size (minutes)',
-                border: OutlineInputBorder(),
-              ),
-              items: const [
-                DropdownMenuItem(value: 15, child: Text('15 minutes')),
-                DropdownMenuItem(value: 30, child: Text('30 minutes')),
-                DropdownMenuItem(value: 60, child: Text('60 minutes')),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _slotSizeMinutes = value);
-                }
-              },
             ),
             const SizedBox(height: 12),
             Row(

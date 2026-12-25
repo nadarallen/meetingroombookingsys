@@ -10,7 +10,6 @@ void main() {
       expect(settings.businessEndHour, 20);
       expect(settings.maxBookingMinutes, 240);
       expect(settings.bookingHorizonDays, 30);
-      expect(settings.slotSizeMinutes, 15);
       expect(settings.confirmationMode, ConfirmationMode.autoConfirmCheckIn);
       expect(settings.checkInWindowMinutes, 15);
       expect(settings.reminderMinutesBefore, 15);
@@ -35,7 +34,6 @@ void main() {
         businessEndHour: 21,
         maxBookingMinutes: 180,
         bookingHorizonDays: 14,
-        slotSizeMinutes: 15,
         confirmationMode: ConfirmationMode.approval,
         checkInWindowMinutes: 10,
         reminderMinutesBefore: 30,
@@ -50,11 +48,20 @@ void main() {
       expect(restored.businessEndHour, 21);
       expect(restored.maxBookingMinutes, 180);
       expect(restored.bookingHorizonDays, 14);
-      expect(restored.slotSizeMinutes, 15);
       expect(restored.confirmationMode, ConfirmationMode.approval);
       expect(restored.checkInWindowMinutes, 10);
       expect(restored.reminderMinutesBefore, 30);
       expect(restored.updatedAt?.toUtc(), updatedAt);
+    });
+
+    test('fromCloudMap ignores legacy slotSizeMinutes', () {
+      final restored = AppSettings.fromCloudMap({
+        'slotSizeMinutes': 30,
+        'maxBookingMinutes': 120,
+      });
+
+      expect(restored.maxBookingMinutes, 120);
+      expect(restored.toCloudMap().containsKey('slotSizeMinutes'), isFalse);
     });
   });
 }

@@ -20,7 +20,6 @@ class AppSettings {
     this.businessEndHour = 20,
     this.maxBookingMinutes = 240,
     this.bookingHorizonDays = 30,
-    this.slotSizeMinutes = 15,
     this.confirmationMode = ConfirmationMode.autoConfirmCheckIn,
     this.checkInWindowMinutes = 15,
     this.reminderMinutesBefore = 15,
@@ -33,7 +32,6 @@ class AppSettings {
   final int businessEndHour;
   final int maxBookingMinutes;
   final int bookingHorizonDays;
-  final int slotSizeMinutes;
   final ConfirmationMode confirmationMode;
   final int checkInWindowMinutes;
   final int reminderMinutesBefore;
@@ -44,7 +42,6 @@ class AppSettings {
     int? businessEndHour,
     int? maxBookingMinutes,
     int? bookingHorizonDays,
-    int? slotSizeMinutes,
     ConfirmationMode? confirmationMode,
     int? checkInWindowMinutes,
     int? reminderMinutesBefore,
@@ -55,7 +52,6 @@ class AppSettings {
       businessEndHour: businessEndHour ?? this.businessEndHour,
       maxBookingMinutes: maxBookingMinutes ?? this.maxBookingMinutes,
       bookingHorizonDays: bookingHorizonDays ?? this.bookingHorizonDays,
-      slotSizeMinutes: slotSizeMinutes ?? this.slotSizeMinutes,
       confirmationMode: confirmationMode ?? this.confirmationMode,
       checkInWindowMinutes: checkInWindowMinutes ?? this.checkInWindowMinutes,
       reminderMinutesBefore:
@@ -70,7 +66,6 @@ class AppSettings {
       'businessEndHour': businessEndHour,
       'maxBookingMinutes': maxBookingMinutes,
       'bookingHorizonDays': bookingHorizonDays,
-      'slotSizeMinutes': slotSizeMinutes,
       'confirmationMode': confirmationMode.value,
       'checkInWindowMinutes': checkInWindowMinutes,
       'reminderMinutesBefore': reminderMinutesBefore,
@@ -85,7 +80,6 @@ class AppSettings {
       businessEndHour: (map['businessEndHour'] as num?)?.toInt() ?? 20,
       maxBookingMinutes: (map['maxBookingMinutes'] as num?)?.toInt() ?? 240,
       bookingHorizonDays: (map['bookingHorizonDays'] as num?)?.toInt() ?? 30,
-      slotSizeMinutes: (map['slotSizeMinutes'] as num?)?.toInt() ?? 15,
       confirmationMode:
           ConfirmationMode.fromString(map['confirmationMode'] as String?),
       checkInWindowMinutes:

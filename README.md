@@ -98,8 +98,9 @@ See [SECURITY.md](SECURITY.md) for reporting, the Firebase security model and kn
 
 Known limitations:
 
-- Double booking is prevented by the app's slot locks, but the security rules do not yet force every client to use them, so a modified client could bypass them. A redesign is proposed in [docs/decisions/0002-slot-lock-integrity.md](docs/decisions/0002-slot-lock-integrity.md). Do not deploy these rules to production until it is decided.
-- Booking limits are checked by the app, not by the rules.
+- Double booking is blocked by the security rules as well as the app ([ADR 0002](docs/decisions/0002-slot-lock-integrity.md)). The rules are tested on the Firestore emulator only and are not deployed yet; bookings made before them must be deleted or backfilled first.
+- One site only: the day is fixed to UTC+05:30, and a booking can't cross midnight.
+- The rules enforce the maximum length; business hours and the booking horizon are checked by the app only.
 - Every signed-in user can read all bookings, including titles and notes.
 - A signed-in account without a user document counts as active.
 - Not tested on a physical device.

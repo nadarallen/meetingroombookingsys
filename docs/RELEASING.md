@@ -54,7 +54,7 @@ Run these steps in order for the first public release:
 
 1. **Back up the live Firestore rules** from the Firebase Console before changing anything (rollback snapshot).
 2. **Deploy the hardened rules** (never run bare `firebase deploy`):
-   > On hold: do not deploy until ADR 0002 is decided. The new app needs the new rules, so deploy them before anyone uses the new build.
+   > On hold until Allen approves the deploy. First delete existing `bookings` and `slotLocks` (or backfill `day`, `slots` and the day documents); the rules can't protect bookings they don't know about. Deploy the rules before anyone uses the new build.
    ```bash
    firebase deploy --only firestore:rules
    ```

@@ -449,18 +449,18 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Acceptance: `A-ALL` + `A-RULES`.
 - **Exit gate M6:** `qa-reviewer` review in `docs/progress/reviews/m6.md`, plus a `ui-ux-designer` screenshot check of M6-05. **STOP.**
 
-### [ ] M6-07 Slot integrity rules (ADR 0002)
+### [x] M6-07 Slot integrity rules (ADR 0002)
 - Files (owned): `firestore.rules`, `firestore-tests/**`.
 - Behaviour: ADR 0002 "Final contract", rules part. Existing conditions stay.
 - Tests: old suite moved to the new data shape with the same intent; new `slot-days.test.mjs` with attack, allowed, concurrency and expression-headroom tests.
 - Acceptance: `A-RULES`.
 
-### [ ] M6-08 Slot integrity client (ADR 0002)
+### [x] M6-08 Slot integrity client (ADR 0002)
 - Files (owned): `lib/core/database/**`, `test/core/database/**`.
 - Behaviour: ADR 0002 "Final contract", client part: site day, day-document transactions, retry on `permission-denied`, whole-slot maximum length, no booking across midnight.
 - Acceptance: `A-TEST` + `A-COV`.
 
-### [ ] M6-09 Fixed slot size and docs
+### [x] M6-09 Fixed slot size and docs
 - Files (owned): `lib/features/admin/presentation/pages/admin_dashboard_page.dart`, `AppSettings`, related tests; `docs/**`, `README.md`, `CHANGELOG.md` (coordinator).
 - Behaviour: remove the slot-size setting; docs describe day documents instead of `slotLocks`.
 - Acceptance: `A-ALL` + `A-RULES`, then second reviews in `docs/progress/reviews/m6-slot-integrity*.md`.

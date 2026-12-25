@@ -31,19 +31,19 @@ Gradle reads the env vars `MRBS_KEYSTORE_PATH` (set by the workflow to `$RUNNER_
 
 ## 4. Firestore data and rules (M3 + M6)
 
-Collections: `users`, `rooms`, `bookings`, `amenities`, `notifications`, `slotLocks`, and `settings`. Rule intent:
+Collections: `users`, `rooms`, `bookings`, `amenities`, `notifications`, `settings`, and the subcollection `rooms/{roomId}/days`. Rule intent:
 
 | Collection | Read | Create | Update | Delete |
 |---|---|---|---|---|
 | `users/{uid}` | self, or admin | self, with `role == 'member'` (no `isActive`/`active`/`isAdmin`) | self, with `role` unchanged and admin-managed keys untouched; or admin | admin |
 | `rooms/*`, `amenities/*` | signed-in | admin | admin | admin |
 | `settings/app` | signed-in | admin | admin | admin |
-| `bookings/*` | signed-in | signed-in active user (`userId == auth.uid` or admin), `startTime < endTime`, valid initial status | owner (active) or admin, `userId` unchanged, `startTime < endTime`, valid transition | owner or admin |
-| `slotLocks/{lockId}` | signed-in | signed-in active user (or admin), matching `getAfter` booking (`pending`/`confirmed`), `userId == auth.uid` or admin | **denied** (no overwrite) | lock owner (`resource.data.userId == auth.uid`) or admin |
+| `bookings/*` | signed-in | signed-in active user (`userId == auth.uid` or admin), `startTime < endTime`, valid initial status, valid `day`/`slots`, matching day document | owner (active) or admin, `userId` unchanged, `startTime < endTime`, valid transition, matching day documents | active owner (live bookings only) or admin, slots released |
+| `rooms/{roomId}/days/{day}` | signed-in | active user, only together with the booking named in `lastBooking`, and only by the slots that booking takes or frees | same as create | **denied** |
 | `notifications/*` | target user, or admin | admin | target user (only `read`/`readAt` fields), or admin | admin |
 
 - `isAdmin()` = `get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'`.
-- `isUserActive()` = user doc does not exist, or `isActive != false && active != false`. Deactivated users cannot create or update `bookings` or create `slotLocks`.
+- `isUserActive()` = user doc does not exist, or `isActive != false && active != false`. Deactivated users cannot create, update or delete `bookings`, or write day documents.
 
 ### 4.1 Booking statuses and allowed transitions
 
@@ -56,11 +56,14 @@ Booking statuses (`BookingStatus`): `pending`, `confirmed`, `rejected`, `cancell
 | `confirmed` | `confirmed` (reschedule or set `checkedIn: true`), `cancelled`, `completed`, `noShow` | `confirmed`, `cancelled`, `completed`, `noShow` | Non-admin cannot revert `checkedIn` from `true` to `false` |
 | `rejected`, `cancelled`, `completed`, `noShow` | *(none — terminal)* | *(none — terminal)* | Terminal bookings cannot be revived |
 
-### 4.2 `slotLocks/{roomId}_{yyyyMMddHHmm}`
+### 4.2 `rooms/{roomId}/days/{day}` and booking slots (ADR 0002)
 
-- **ID format:** `{roomId}_{yyyyMMddHHmm}` using **UTC** 15-minute slot boundaries covering `[startTime, endTime)`.
-- **Fields:** `bookingId` (`string`), `roomId` (`string`), `userId` (`string`), `slotStart` (`timestamp` UTC), `createdAt` (`timestamp` UTC).
-- **Atomicity:** Created, updated on move (delete removed slots, create added slots — never overwrite existing), and deleted on `cancelled`/`rejected`/`noShow`/`completed` or booking deletion in the **same Firestore batch or transaction** as `bookings/{bookingId}`.
+- **Site day:** `day` is the number of days since 1970-01-01 at the fixed offset UTC+05:30; a slot is a 15-minute index from 0 to 95 in that day. The offset is set in `firestore.rules` and `lib/core/database/slot_day.dart`, and both must match.
+- **Booking fields:** `day` (`int`) and `slots` (ascending `list<int>`), derived from the start and end times. Unaligned times take whole slots. A booking can't cross midnight.
+- **Day document:** exactly `taken` (`list<int>` without duplicates: slots of `pending` and `confirmed` bookings) and `lastBooking` (`string`, the booking that caused the change).
+- **Atomicity:** a booking and its one or two day documents are written in one transaction. The rules refuse a booking whose day documents don't change by exactly its slots, and a day document that changes without its booking.
+- **Retries:** on `permission-denied` the client re-reads the day documents. Taken slots mean a conflict, a changed document means retry, an unchanged one means a real refusal. Exhausted retries surface as `aborted`, which keeps the local booking queued.
+- **Existing data:** bookings without `day` and `slots` must be deleted, or backfilled together with their day documents, before these rules are deployed.
 
 ### 4.3 `settings/app`
 
@@ -70,9 +73,8 @@ Singleton configuration document (`AppSettings`), readable by signed-in users an
 |---|---|---|---|
 | `businessStartHour` | `int` | `8` | Opening hour (0–23) |
 | `businessEndHour` | `int` | `20` | Closing hour (1–24) |
-| `maxBookingMinutes` | `int` | `240` | Maximum booking duration in minutes |
+| `maxBookingMinutes` | `int` | `240` | Maximum booking duration, counted in whole 15-minute slots; applies to admins too and is enforced by the rules |
 | `bookingHorizonDays` | `int` | `30` | How many days ahead users may book |
-| `slotSizeMinutes` | `int` | `15` | Slot granularity in minutes |
 | `confirmationMode` | `string` | `'auto_confirm_checkin'` | `'auto_confirm_checkin'`, `'approval'`, or `'auto_confirm_only'` |
 | `checkInWindowMinutes` | `int` | `15` | Grace window after `startTime` before missed check-in becomes `noShow` |
 | `reminderMinutesBefore` | `int` | `15` | Lead time for booking reminders |

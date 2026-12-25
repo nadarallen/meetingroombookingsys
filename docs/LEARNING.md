@@ -38,13 +38,13 @@ The layering is not uniform: auth has a repository interface, while booking view
 
 - Fixed: `Booking.fromCloudMap` and `AppUser.fromCloudMap` once ignored Firestore `Timestamp` values, so a booking read from the cloud got the current time as its start and end. They now convert with `toDate()`, and a test writes a booking to Firestore, reads it back and checks both times.
 - Schema v6 adds an explicit outbox (`pendingOp`, attempt count, last error) and pushes before pulling, one row at a time, with retries on sign-in, app resume, and a backoff timer. Logout clears local data.
-- `slotLocks` prevent double bookings in the app, but the security rules do not yet force every client to use them (proposed in `docs/decisions/0002-slot-lock-integrity.md`).
+- Double booking is blocked by the rules: each room has one document per day listing its taken slots, and a booking is accepted only if that document changes with it (`docs/decisions/0002-slot-lock-integrity.md`). Tested on the emulator, not on a live project.
 - Room writes swallow cloud errors and are not queued.
 
 ## 2a. Check-in, confirmation modes, and queued changes
 
 - **Confirmation modes** are stored in `settings/app` and chosen in admin settings: `auto_confirm_checkin` (default), `admin_approval`, and `auto_confirm`.
-- **Check-in** is available inside the check-in window for confirmed bookings; missed check-ins are reconciled to `noShow` and release their slot locks, while past confirmed bookings become `completed`.
+- **Check-in** is available inside the check-in window for confirmed bookings; missed check-ins are reconciled to `noShow` and release their slots, while past confirmed bookings become `completed`.
 - **Queued changes** are stored in the SQLite v6 outbox (`create`, `update`, `status`, `delete`) and pushed before pulling so offline edits and cancellations sync when connectivity returns.
 
 ## 3. Firebase security model

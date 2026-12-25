@@ -121,7 +121,7 @@ Nothing that needs a history rewrite was found: no service-account JSON, private
 | `lib/**`, `android/**`, `pubspec.yaml`, `analysis_options.yaml`, `firestore.rules`, `README.md` (prepend only), `setup_api_keys.md` (prepend only) | implementation, **only** in the tasks that name them |
 | Root `ARCHITECTURE.md`, `FIXES_SUMMARY.md`, `RECENT_UPDATES.md`, `docs/dual_database.md`, `functions/**`, `meetingroombookingsys/**`, `ios/**`, `android/app/google-services.json`, `.firebaserc`, `firebase.json` | **nobody** (read-only in this pass) |
 
-## 7. Sync outbox, slot locks, confirmation flow and rules (M6)
+## 7. Sync outbox, slot integrity, confirmation flow and rules (M6)
 
 ### Sync architecture
 ```
@@ -138,10 +138,10 @@ SyncCoordinator (sign-in, app resume, backoff timer, logout clear)
 
 ### Data model additions
 - `BookingStatus`: `pending`, `confirmed`, `rejected`, `cancelled`, `completed`, `noShow`. Check-in state uses `checkedIn` (`bool`) on `Booking`.
-- `AppSettings` (`settings/app`): holds `confirmationMode` (`auto_confirm_checkin` default, `approval`, `auto_confirm_only`), business hours, max length, booking horizon, 15-minute slot size, check-in window, and reminder lead time.
-- `slotLocks/{roomId}_{yyyyMMddHHmm}`: 15-minute UTC slot documents created/moved/released atomically in the same Firestore batch/transaction as `bookings/{bookingId}`.
+- `AppSettings` (`settings/app`): holds `confirmationMode` (`auto_confirm_checkin` default, `approval`, `auto_confirm_only`), business hours, max length, booking horizon, check-in window, and reminder lead time.
+- `rooms/{roomId}/days/{day}`: the 15-minute slots taken in one room on one local day (UTC+05:30), written in the same transaction as `bookings/{bookingId}` (`API_CONTRACTS.md` 4.2, ADR 0002).
 
 ### Rules enforcement (`firestore.rules`)
-- **Double-booking prevention:** `slotLocks` allows `create` only with a matching `getAfter` booking (`pending`/`confirmed`), denies all `update`s (no overwrite), and allows `delete` only by the booking owner or an admin.
+- **Double-booking prevention:** a booking is accepted only if its room's day document changes by exactly the booking's slots in the same commit and those slots were free. A day document can't change without its booking and can't be deleted. This holds for modified clients and for admins.
 - **Confirmation modes & transitions:** `settings/app` is admin-writable; in `approval` mode, non-admins can only create `pending` bookings and cannot self-confirm or reject. Terminal statuses (`rejected`, `cancelled`, `completed`, `noShow`) cannot be reopened.
-- **User roles & deactivation:** `users/{uid}.role` and `isActive` remain admin-writable only; deactivated users (`isActive == false` or `active == false`) are blocked from creating or updating bookings and creating slot locks.
+- **User roles & deactivation:** `users/{uid}.role` and `isActive` remain admin-writable only; deactivated users (`isActive == false` or `active == false`) are blocked from creating, updating or deleting bookings and writing day documents.

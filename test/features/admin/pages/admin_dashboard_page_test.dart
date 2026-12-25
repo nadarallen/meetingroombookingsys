@@ -281,7 +281,6 @@ void main() {
         businessEndHour: 18,
         maxBookingMinutes: 120,
         bookingHorizonDays: 14,
-        slotSizeMinutes: 15,
         confirmationMode: ConfirmationMode.autoConfirmCheckIn,
         checkInWindowMinutes: 15,
         reminderMinutesBefore: 10,
@@ -297,6 +296,12 @@ void main() {
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
+
+    expect(find.text('Slot size (minutes)'), findsNothing);
+    expect(
+      find.text('Counted in 15-minute slots. Applies to admins too.'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Auto-confirm + check-in'));
     await tester.pumpAndSettle();
@@ -315,6 +320,46 @@ void main() {
     final saved = await remoteService.fetchAppSettings();
     expect(saved.confirmationMode, ConfirmationMode.approval);
     expect(saved.maxBookingMinutes, 180);
+  });
+
+  testWidgets('settings tab validates max booking minutes between 15 and 1440',
+      (tester) async {
+    createFixtures();
+    await pumpWithProviders(
+      tester,
+      const AdminDashboardPage(initialTab: AdminDashboardPage.settingsTab),
+      authViewModel: authVm,
+      localDatabase: localDb,
+      firestoreService: remoteService,
+      syncManager: syncManager,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Max booking (min)'),
+      '10',
+    );
+    await tester.ensureVisible(find.text('Save Settings'));
+    await tester.tap(find.text('Save Settings'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Max booking minutes must be between 15 and 1440'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Max booking (min)'),
+      '1441',
+    );
+    await tester.ensureVisible(find.text('Save Settings'));
+    await tester.tap(find.text('Save Settings'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Max booking minutes must be between 15 and 1440'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
