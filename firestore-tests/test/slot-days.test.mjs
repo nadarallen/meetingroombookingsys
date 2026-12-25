@@ -9,7 +9,9 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   bookingData,
+  dbl,
   inDayWindowContainingNow,
+  restCommit,
   seedBooking,
   slotFields,
   writeBooking,
@@ -145,6 +147,13 @@ describe('Room-day slot integrity (ADR 0002)', () => {
       batch.set(memberDb.collection('bookings').doc('b-wrong-day'), { ...base, day: base.day + 1 });
       batch.set(dayRef, { taken: base.slots, lastBooking: 'b-wrong-day' });
       await assertFails(batch.commit());
+
+      // Wrong day where day write also targets the wrong day
+      await seedBooking(testEnv, 'b-1', base);
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+      await assertFails(
+        writeBooking(otherDb, 'b-2', bookingData(OTHER_UID, { day: base.day + 1 })),
+      );
 
       // Wrong slots
       batch = memberDb.batch();
@@ -398,6 +407,182 @@ describe('Room-day slot integrity (ADR 0002)', () => {
         memberDb.collection('slotLocks').doc('lock-1').set({ bookingId: 'b-term' }),
       );
     });
+
+    it('refuses float day, float slots, or missing status via REST and SDK', async () => {
+      const base = bookingData(MEMBER_UID);
+      await seedBooking(testEnv, 'b-1', base);
+
+      const edited = { ...base, title: 'Edited' };
+      assert.equal(
+        await restCommit(testEnv, projectId, MEMBER_UID, [
+          { path: 'bookings/b-1', data: edited },
+        ]),
+        200,
+      );
+      assert.equal(
+        await restCommit(testEnv, projectId, MEMBER_UID, [
+          { path: 'bookings/b-1', data: { ...edited, day: dbl(base.day) } },
+        ]),
+        403,
+      );
+      assert.equal(
+        await restCommit(testEnv, projectId, MEMBER_UID, [
+          { path: 'bookings/b-1', data: { ...edited, slots: base.slots.map(dbl) } },
+        ]),
+        403,
+      );
+      const noStatus = { ...edited };
+      delete noStatus.status;
+      assert.equal(
+        await restCommit(testEnv, projectId, MEMBER_UID, [
+          { path: 'bookings/b-1', data: noStatus },
+        ]),
+        403,
+      );
+
+      // Day document entries: cancel b-1 while b-2 remains in another slot
+      const b2 = bookingData(OTHER_UID, {
+        startTime: utc('2026-07-01T11:00:00.000Z'),
+        endTime: utc('2026-07-01T12:00:00.000Z'),
+      });
+      await seedBooking(testEnv, 'b-2', b2);
+      const dayPath = `rooms/${base.roomId}/days/${base.day}`;
+      const cancelled = { ...base, status: 'cancelled' };
+
+      assert.equal(
+        await restCommit(testEnv, projectId, MEMBER_UID, [
+          { path: 'bookings/b-1', data: cancelled },
+          { path: dayPath, data: { taken: b2.slots.map(dbl), lastBooking: 'b-1' } },
+        ]),
+        403,
+      );
+      assert.equal(
+        await restCommit(testEnv, projectId, MEMBER_UID, [
+          { path: 'bookings/b-1', data: cancelled },
+          { path: dayPath, data: { taken: b2.slots, lastBooking: 'b-1' } },
+        ]),
+        200,
+      );
+
+      // Create without status through SDK with its day write
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      const bNew = bookingData(MEMBER_UID, {
+        startTime: utc('2026-07-02T09:00:00.000Z'),
+        endTime: utc('2026-07-02T10:00:00.000Z'),
+      });
+      delete bNew.status;
+      const batch = memberDb.batch();
+      batch.set(memberDb.collection('bookings').doc('b-no-status'), bNew);
+      batch.set(
+        memberDb.collection('rooms').doc(bNew.roomId).collection('days').doc(String(bNew.day)),
+        { taken: bNew.slots, lastBooking: 'b-no-status' },
+      );
+      await assertFails(batch.commit());
+    });
+
+    it('refuses move to another day or room with only one of its two day writes', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      const base = bookingData(MEMBER_UID);
+      await seedBooking(testEnv, 'b-1', base);
+
+      const srcDayRef = (roomId, day) =>
+        memberDb.collection('rooms').doc(roomId).collection('days').doc(String(day));
+      const bRef = memberDb.collection('bookings').doc('b-1');
+
+      // Move to another day
+      const nextDay = bookingData(MEMBER_UID, {
+        startTime: utc('2026-07-02T09:00:00.000Z'),
+        endTime: utc('2026-07-02T10:00:00.000Z'),
+      });
+      // (a) destination claimed, source NOT released
+      let batch = memberDb.batch();
+      batch.set(bRef, nextDay);
+      batch.set(srcDayRef(nextDay.roomId, nextDay.day), {
+        taken: nextDay.slots,
+        lastBooking: 'b-1',
+      });
+      await assertFails(batch.commit());
+
+      // (b) source released, destination NOT claimed
+      batch = memberDb.batch();
+      batch.set(bRef, nextDay);
+      batch.set(srcDayRef(base.roomId, base.day), {
+        taken: [],
+        lastBooking: 'b-1',
+      });
+      await assertFails(batch.commit());
+
+      // (c) both
+      batch = memberDb.batch();
+      batch.set(bRef, nextDay);
+      batch.set(srcDayRef(base.roomId, base.day), { taken: [], lastBooking: 'b-1' });
+      batch.set(srcDayRef(nextDay.roomId, nextDay.day), {
+        taken: nextDay.slots,
+        lastBooking: 'b-1',
+      });
+      await assertSucceeds(batch.commit());
+
+      // Move to another room on the same day
+      const otherRoom = bookingData(MEMBER_UID, {
+        roomId: 'room-beta',
+        startTime: utc('2026-07-02T09:00:00.000Z'),
+        endTime: utc('2026-07-02T10:00:00.000Z'),
+      });
+      // (a) destination claimed, source NOT released
+      batch = memberDb.batch();
+      batch.set(bRef, otherRoom);
+      batch.set(srcDayRef(otherRoom.roomId, otherRoom.day), {
+        taken: otherRoom.slots,
+        lastBooking: 'b-1',
+      });
+      await assertFails(batch.commit());
+
+      // (b) source released, destination NOT claimed
+      batch = memberDb.batch();
+      batch.set(bRef, otherRoom);
+      batch.set(srcDayRef(nextDay.roomId, nextDay.day), {
+        taken: [],
+        lastBooking: 'b-1',
+      });
+      await assertFails(batch.commit());
+    });
+
+    it('refuses changing only one of startTime, endTime, day or slots', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      const base = bookingData(MEMBER_UID);
+      await seedBooking(testEnv, 'b-1', base);
+      const bRef = memberDb.collection('bookings').doc('b-1');
+
+      // 1. startTime changed by a full slot, day and slots as stored
+      await assertFails(
+        bRef.set({ ...base, startTime: utc('2026-07-01T09:15:00.000Z') }),
+      );
+      // 2. endTime changed by a full slot, day and slots as stored
+      await assertFails(
+        bRef.set({ ...base, endTime: utc('2026-07-01T10:15:00.000Z') }),
+      );
+      // 3. day changed, with matching day writes
+      let batch = memberDb.batch();
+      batch.set(bRef, { ...base, day: base.day + 1 });
+      batch.set(
+        memberDb.collection('rooms').doc(base.roomId).collection('days').doc(String(base.day)),
+        { taken: [], lastBooking: 'b-1' },
+      );
+      batch.set(
+        memberDb.collection('rooms').doc(base.roomId).collection('days').doc(String(base.day + 1)),
+        { taken: base.slots, lastBooking: 'b-1' },
+      );
+      await assertFails(batch.commit());
+      // 4. slots changed, with matching day write
+      const newSlots = [62, 63, 64, 65];
+      batch = memberDb.batch();
+      batch.set(bRef, { ...base, slots: newSlots });
+      batch.set(
+        memberDb.collection('rooms').doc(base.roomId).collection('days').doc(String(base.day)),
+        { taken: newSlots, lastBooking: 'b-1' },
+      );
+      await assertFails(batch.commit());
+    });
   });
 
   describe('ALLOWED', () => {
@@ -601,42 +786,163 @@ describe('Room-day slot integrity (ADR 0002)', () => {
   });
 
   describe('CONCURRENCY', () => {
-    async function bookWithRetry(db, id, data, maxAttempts = 20) {
-      const dayRef = db.collection('rooms').doc(data.roomId).collection('days').doc(String(data.day));
+    const TERMINAL_STATUSES = new Set(['cancelled', 'rejected', 'completed', 'noShow']);
+
+    function extractHeld(data) {
+      if (!data) return { roomId: '', day: 0, slots: new Set() };
+      const status = data.status ?? 'pending';
+      if (status !== 'pending' && status !== 'confirmed') {
+        return { roomId: '', day: 0, slots: new Set() };
+      }
+      return {
+        roomId: data.roomId,
+        day: data.day,
+        slots: new Set(data.slots ?? []),
+      };
+    }
+
+    function setsEqual(a, b) {
+      return a.size === b.size && [...a].every((x) => b.has(x));
+    }
+
+    function arraysEqual(a, b) {
+      if (!a && !b) return true;
+      if (!a || !b || a.length !== b.length) return false;
+      return a.every((v, i) => v === b[i]);
+    }
+
+    // Keep in step with _runSlotTransaction in lib/core/database/firestore_service.dart.
+    async function runSlotTransaction(db, id, data, { maxAttempts = 8 } = {}) {
       const bookingRef = db.collection('bookings').doc(id);
+      const newHeld = extractHeld(data);
+      let unchangedRefusals = 0;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-        const snap = await dayRef.get();
-        const taken = snap.exists ? (snap.data().taken ?? []) : [];
-        const takenSet = new Set(taken);
-        if (data.slots.some((s) => takenSet.has(s))) {
-          return { ok: false, reason: 'conflict' };
-        }
+        const readDayRefs = new Map();
+        let attemptOld = { roomId: '', day: 0, slots: new Set() };
+
         try {
+          let cancelled = false;
           await db.runTransaction(async (txn) => {
-            const txDay = await txn.get(dayRef);
-            const current = txDay.exists ? (txDay.data().taken ?? []) : [];
-            const nextSet = new Set(current);
-            for (const s of data.slots) {
-              if (nextSet.has(s)) throw new Error('CONFLICT');
-              nextSet.add(s);
+            const bookingSnap = await txn.get(bookingRef);
+            const existing = bookingSnap.exists ? bookingSnap.data() : null;
+            if (existing && TERMINAL_STATUSES.has(existing.status)) {
+              cancelled = true;
+              return;
             }
-            txn.set(dayRef, {
-              taken: Array.from(nextSet).sort((a, b) => a - b),
-              lastBooking: id,
-            });
+
+            attemptOld = extractHeld(existing);
+            const affectedKeys = new Map();
+            if (attemptOld.slots.size > 0) {
+              affectedKeys.set(`${attemptOld.roomId}\0${attemptOld.day}`, {
+                roomId: attemptOld.roomId,
+                day: attemptOld.day,
+              });
+            }
+            if (newHeld.slots.size > 0) {
+              affectedKeys.set(`${newHeld.roomId}\0${newHeld.day}`, {
+                roomId: newHeld.roomId,
+                day: newHeld.day,
+              });
+            }
+
+            const dayWrites = [];
+            for (const [keyStr, key] of affectedKeys.entries()) {
+              const ref = db
+                .collection('rooms')
+                .doc(key.roomId)
+                .collection('days')
+                .doc(String(key.day));
+              const daySnap = await txn.get(ref);
+              const readList = daySnap.exists ? (daySnap.data().taken ?? null) : null;
+              readDayRefs.set(keyStr, { ...key, ref, taken: readList });
+
+              const takenSet = new Set(readList ?? []);
+              const oldForDay =
+                attemptOld.roomId === key.roomId && attemptOld.day === key.day
+                  ? attemptOld.slots
+                  : new Set();
+              const newForDay =
+                newHeld.roomId === key.roomId && newHeld.day === key.day
+                  ? newHeld.slots
+                  : new Set();
+
+              const rest = new Set([...takenSet].filter((s) => !oldForDay.has(s)));
+              for (const s of newForDay) {
+                if (rest.has(s)) {
+                  const err = new Error('CONFLICT');
+                  err.code = 'conflict';
+                  throw err;
+                }
+              }
+
+              const nextSet = new Set([...rest, ...newForDay]);
+              if (!setsEqual(takenSet, nextSet)) {
+                dayWrites.push({
+                  ref,
+                  taken: [...nextSet].sort((a, b) => a - b),
+                });
+              }
+            }
+
             txn.set(bookingRef, data);
+            for (const w of dayWrites) {
+              txn.set(w.ref, { taken: w.taken, lastBooking: id });
+            }
           });
+          if (cancelled) return { ok: false, reason: 'cancelled' };
           return { ok: true };
         } catch (err) {
-          if (err.message === 'CONFLICT') {
+          if (err.code === 'conflict') {
             return { ok: false, reason: 'conflict' };
           }
-          if (attempt === maxAttempts) throw err;
-          await new Promise((r) => setTimeout(r, 10 + Math.random() * 30));
+          if (err.code !== 'permission-denied') throw err;
+
+          const serverBooking = await bookingRef.get({ source: 'server' });
+          const serverOld = extractHeld(serverBooking.exists ? serverBooking.data() : null);
+
+          let anyDayChanged = false;
+          for (const entry of readDayRefs.values()) {
+            const serverSnap = await entry.ref.get({ source: 'server' });
+            const serverList = serverSnap.exists ? (serverSnap.data().taken ?? null) : null;
+            const serverSet = new Set(serverList ?? []);
+
+            const oldForDay =
+              serverOld.roomId === entry.roomId && serverOld.day === entry.day
+                ? serverOld.slots
+                : new Set();
+            const newForDay =
+              newHeld.roomId === entry.roomId && newHeld.day === entry.day
+                ? newHeld.slots
+                : new Set();
+
+            const rest = new Set([...serverSet].filter((s) => !oldForDay.has(s)));
+            for (const s of newForDay) {
+              if (rest.has(s)) {
+                return { ok: false, reason: 'conflict' };
+              }
+            }
+            if (!arraysEqual(entry.taken, serverList)) {
+              anyDayChanged = true;
+            }
+          }
+
+          if (anyDayChanged) {
+            if (attempt === maxAttempts) {
+              return { ok: false, reason: 'aborted' };
+            }
+            const jitterMs = ((50 + Math.floor(Math.random() * 201)) * attempt) / 10;
+            await new Promise((r) => setTimeout(r, jitterMs));
+            continue;
+          }
+
+          unchangedRefusals += 1;
+          if (unchangedRefusals >= 2 || attempt === maxAttempts) {
+            throw err;
+          }
         }
       }
-      return { ok: false, reason: 'exhausted' };
+      return { ok: false, reason: 'aborted' };
     }
 
     it('10 clients booking different slots of one room-day all succeed', async () => {
@@ -648,7 +954,7 @@ describe('Room-day slot integrity (ADR 0002)', () => {
           startTime: new Date(dayStart + i * 15 * 60000),
           endTime: new Date(dayStart + (i + 1) * 15 * 60000),
         });
-        return bookWithRetry(db, `b-conc-${i}`, data);
+        return runSlotTransaction(db, `b-conc-${i}`, data);
       });
       const results = await Promise.all(tasks);
       assert.equal(results.filter((r) => r.ok).length, 10);
@@ -663,7 +969,7 @@ describe('Room-day slot integrity (ADR 0002)', () => {
         Array.from({ length: 5 }, (_, i) => {
           const uid = `race-user-${i}`;
           const db = testEnv.authenticatedContext(uid).firestore();
-          return bookWithRetry(
+          return runSlotTransaction(
             db,
             `b-race-${i}`,
             bookingData(uid, { startTime: start, endTime: end }),
@@ -681,12 +987,70 @@ describe('Room-day slot integrity (ADR 0002)', () => {
         .get();
       assert.deepEqual(daySnap.data().taken, slots);
     });
+
+    it('same create sent twice at once succeeds both times across 10 rounds', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      const baseMs = utc('2026-07-08T04:00:00.000Z').getTime();
+      for (let i = 0; i < 10; i += 1) {
+        const data = bookingData(MEMBER_UID, {
+          startTime: new Date(baseMs + i * 30 * 60000),
+          endTime: new Date(baseMs + (i * 30 + 15) * 60000),
+        });
+        const [r1, r2] = await Promise.all([
+          runSlotTransaction(memberDb, `b-dup-create-${i}`, data),
+          runSlotTransaction(memberDb, `b-dup-create-${i}`, data),
+        ]);
+        assert.equal(r1.ok, true);
+        assert.equal(r2.ok, true);
+      }
+    });
+
+    it('same move to another day sent twice at once succeeds both times across 10 rounds', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      for (let i = 0; i < 10; i += 1) {
+        const id = `b-dup-move-${i}`;
+        const srcStart = new Date(utc('2026-07-09T04:00:00.000Z').getTime() + i * 30 * 60000);
+        const srcEnd = new Date(srcStart.getTime() + 15 * 60000);
+        const src = bookingData(MEMBER_UID, { startTime: srcStart, endTime: srcEnd });
+        await seedBooking(testEnv, id, src);
+
+        const dstStart = new Date(utc('2026-07-10T04:00:00.000Z').getTime() + i * 30 * 60000);
+        const dstEnd = new Date(dstStart.getTime() + 15 * 60000);
+        const dst = bookingData(MEMBER_UID, { startTime: dstStart, endTime: dstEnd });
+
+        const [r1, r2] = await Promise.all([
+          runSlotTransaction(memberDb, id, dst),
+          runSlotTransaction(memberDb, id, dst),
+        ]);
+        assert.equal(r1.ok, true);
+        assert.equal(r2.ok, true);
+
+        const srcDaySnap = await memberDb
+          .collection('rooms')
+          .doc(src.roomId)
+          .collection('days')
+          .doc(String(src.day))
+          .get();
+        const dstDaySnap = await memberDb
+          .collection('rooms')
+          .doc(dst.roomId)
+          .collection('days')
+          .doc(String(dst.day))
+          .get();
+        for (const s of src.slots) {
+          assert.equal((srcDaySnap.data()?.taken ?? []).includes(s), false);
+        }
+        for (const s of dst.slots) {
+          assert.equal((dstDaySnap.data()?.taken ?? []).includes(s), true);
+        }
+      }
+    });
   });
 
   describe('HEADROOM', () => {
-    it('succeeds with 25 extra trivial conditions on create, update and delete', async () => {
+    function patchRulesWithExtra(count) {
       const original = fs.readFileSync(rulesPath, 'utf8');
-      const extra = '        && request.auth.uid != "zz"\n'.repeat(25);
+      const extra = '        && request.auth.uid != "zz"\n'.repeat(count);
       const patched = original
         .replace(
           '&& dayChanged(bookingId, request.resource.data.roomId, request.resource.data.day, [], heldSlots(request.resource.data));',
@@ -702,10 +1066,13 @@ describe('Room-day slot integrity (ADR 0002)', () => {
         );
 
       assert.notEqual(patched, original, 'Headroom rules patch must modify the rules text');
+      return patched;
+    }
 
+    it('succeeds with 25 extra trivial conditions on create, update and delete', async () => {
       const headroomEnv = await initializeTestEnvironment({
         projectId: 'demo-mrbs-headroom',
-        firestore: { rules: patched },
+        firestore: { rules: patchRulesWithExtra(25) },
       });
       try {
         await headroomEnv.withSecurityRulesDisabled(async (context) => {
@@ -750,6 +1117,66 @@ describe('Room-day slot integrity (ADR 0002)', () => {
           adminDb.collection('bookings').doc('b-headroom').update({ status: 'confirmed' }),
         );
         await assertSucceeds(writeBooking(adminDb, 'b-headroom', null));
+      } finally {
+        await headroomEnv.cleanup();
+      }
+    });
+
+    it('succeeds with 15 extra conditions on heavy cross-room cross-day move with full day docs', async () => {
+      const headroomEnv = await initializeTestEnvironment({
+        projectId: 'demo-mrbs-headroom-heavy',
+        firestore: { rules: patchRulesWithExtra(15) },
+      });
+      try {
+        const src = bookingData(MEMBER_UID, {
+          roomId: 'room-alpha',
+          status: 'confirmed',
+          checkedIn: true,
+          startTime: utc('2026-07-06T09:00:00.000Z'),
+          endTime: utc('2026-07-06T10:00:00.000Z'),
+        });
+        const dst = bookingData(MEMBER_UID, {
+          roomId: 'room-beta',
+          status: 'confirmed',
+          checkedIn: true,
+          startTime: utc('2026-07-07T09:00:00.000Z'),
+          endTime: utc('2026-07-07T10:00:00.000Z'),
+        });
+        const allSlots = Array.from({ length: 96 }, (_, i) => i);
+        const dstSet = new Set(dst.slots);
+
+        await headroomEnv.withSecurityRulesDisabled(async (context) => {
+          const db = context.firestore();
+          await db.collection('users').doc(ADMIN_UID).set({
+            fullName: 'Admin Example',
+            email: 'admin@example.com',
+            employeeId: 'EMP-0001',
+            department: 'IT',
+            role: 'admin',
+          });
+          await db.collection('settings').doc('app').set({
+            confirmationMode: 'approval',
+          });
+          await db.collection('bookings').doc('b-heavy').set(src);
+          await db
+            .collection('rooms')
+            .doc(src.roomId)
+            .collection('days')
+            .doc(String(src.day))
+            .set({ taken: allSlots, lastBooking: 'b-heavy' });
+          await db
+            .collection('rooms')
+            .doc(dst.roomId)
+            .collection('days')
+            .doc(String(dst.day))
+            .set({
+              taken: allSlots.filter((s) => !dstSet.has(s)),
+              lastBooking: 'b-other',
+            });
+        });
+
+        const adminDb = headroomEnv.authenticatedContext(ADMIN_UID).firestore();
+        await assertSucceeds(writeBooking(adminDb, 'b-heavy', dst));
       } finally {
         await headroomEnv.cleanup();
       }

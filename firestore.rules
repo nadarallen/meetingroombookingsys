@@ -45,12 +45,17 @@ service cloud.firestore {
         : 'auto_confirm_checkin';
     }
 
+    // Rules treat 36 and 36.0 as equal, so number types are checked explicitly.
     function hasValidBookingFields() {
       return request.resource.data.roomId is string
         && request.resource.data.userId is string
         && request.resource.data.startTime is timestamp
         && request.resource.data.endTime is timestamp
-        && request.resource.data.startTime < request.resource.data.endTime;
+        && request.resource.data.startTime < request.resource.data.endTime
+        && request.resource.data.status is string
+        && request.resource.data.day is int
+        && request.resource.data.slots is list
+        && request.resource.data.slots.join(',').matches('[0-9,]*');
     }
 
     function isValidInitialBookingStatus() {
@@ -211,6 +216,7 @@ service cloud.firestore {
           && day == string(int(day))
           && request.resource.data.keys().hasOnly(['taken', 'lastBooking'])
           && request.resource.data.taken is list
+          && request.resource.data.taken.join(',').matches('[0-9,]*')
           && request.resource.data.taken.size() <= 96
           && request.resource.data.taken.size() == request.resource.data.taken.toSet().size()
           && request.resource.data.lastBooking is string

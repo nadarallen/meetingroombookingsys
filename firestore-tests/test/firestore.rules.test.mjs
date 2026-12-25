@@ -568,7 +568,14 @@ describe('Firestore Security Rules', () => {
       );
       await assertFails(writeBooking(memberDb, 'b-other', null));
       await assertFails(
-        writeBooking(memberDb, 'b-impersonate', bookingData(OTHER_UID)),
+        writeBooking(
+          memberDb,
+          'b-impersonate',
+          bookingData(OTHER_UID, {
+            startTime: new Date('2026-07-01T12:00:00.000Z'),
+            endTime: new Date('2026-07-01T13:00:00.000Z'),
+          }),
+        ),
       );
     });
 
@@ -594,20 +601,29 @@ describe('Firestore Security Rules', () => {
     it('booking with start>=end denied', async () => {
       await seedMemberDoc(MEMBER_UID);
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
-      const sameTime = new Date('2026-07-01T09:00:00.000Z');
-      const earlier = new Date('2026-07-01T08:00:00.000Z');
+      const t0905 = new Date('2026-07-01T09:05:00.000Z');
+      const t0910 = new Date('2026-07-01T09:10:00.000Z');
 
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-equal')
-          .set(validBookingCloudMap(MEMBER_UID, { startTime: sameTime, endTime: sameTime })),
+        writeBooking(
+          memberDb,
+          'b-equal',
+          bookingData(MEMBER_UID, { startTime: t0905, endTime: t0905 }),
+        ),
       );
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-reversed')
-          .set(validBookingCloudMap(MEMBER_UID, { startTime: sameTime, endTime: earlier })),
+        writeBooking(
+          memberDb,
+          'b-reversed',
+          bookingData(MEMBER_UID, { startTime: t0910, endTime: t0905 }),
+        ),
+      );
+      await assertSucceeds(
+        writeBooking(
+          memberDb,
+          'b-control',
+          bookingData(MEMBER_UID, { startTime: t0905, endTime: t0910 }),
+        ),
       );
     });
   });
@@ -865,10 +881,26 @@ describe('Firestore Security Rules', () => {
 
       // Terminal cancelled booking cannot be reopened
       await assertFails(
-        memberDb
-          .collection('bookings')
-          .doc('b-approval')
-          .update({ status: 'confirmed' }),
+        writeBooking(
+          memberDb,
+          'b-approval',
+          bookingData(MEMBER_UID, {
+            status: 'confirmed',
+            checkedIn: true,
+            ...nowWindow,
+          }),
+        ),
+      );
+      await assertFails(
+        writeBooking(
+          memberDb,
+          'b-approval',
+          bookingData(MEMBER_UID, {
+            status: 'pending',
+            checkedIn: true,
+            ...nowWindow,
+          }),
+        ),
       );
     });
 
@@ -902,7 +934,14 @@ describe('Firestore Security Rules', () => {
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
       await assertFails(
-        writeBooking(memberDb, 'b-deact-create', bookingData(MEMBER_UID)),
+        writeBooking(
+          memberDb,
+          'b-deact-create',
+          bookingData(MEMBER_UID, {
+            startTime: new Date('2026-07-01T12:00:00.000Z'),
+            endTime: new Date('2026-07-01T13:00:00.000Z'),
+          }),
+        ),
       );
       await assertFails(
         memberDb
@@ -913,7 +952,14 @@ describe('Firestore Security Rules', () => {
 
       const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
       await assertFails(
-        writeBooking(otherDb, 'b-deact-other', bookingData(OTHER_UID)),
+        writeBooking(
+          otherDb,
+          'b-deact-other',
+          bookingData(OTHER_UID, {
+            startTime: new Date('2026-07-01T14:00:00.000Z'),
+            endTime: new Date('2026-07-01T15:00:00.000Z'),
+          }),
+        ),
       );
     });
 

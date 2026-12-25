@@ -127,3 +127,80 @@ export function inDayWindowContainingNow(nowMs = Date.now()) {
     endTime: new Date(endSiteMs - SITE_OFFSET_MS),
   };
 }
+
+export function dbl(n) {
+  return { __double: n };
+}
+
+function encodeRestValue(v) {
+  if (v === null) return { nullValue: null };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') {
+    if (!Number.isInteger(v)) {
+      throw new Error(`Non-integer bare number must use dbl(): ${v}`);
+    }
+    return { integerValue: String(v) };
+  }
+  if (v && typeof v === 'object' && Object.hasOwn(v, '__double')) {
+    return { doubleValue: v.__double };
+  }
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (Array.isArray(v)) {
+    return { arrayValue: { values: v.map(encodeRestValue) } };
+  }
+  if (v && typeof v === 'object') {
+    return { mapValue: { fields: encodeRestFields(v) } };
+  }
+  throw new Error(`Unsupported REST value: ${v}`);
+}
+
+function encodeRestFields(obj) {
+  const fields = {};
+  for (const [k, val] of Object.entries(obj)) {
+    if (val !== undefined) {
+      fields[k] = encodeRestValue(val);
+    }
+  }
+  return fields;
+}
+
+function base64url(obj) {
+  return Buffer.from(JSON.stringify(obj)).toString('base64url');
+}
+
+export async function restCommit(testEnv, projectId, uid, writes) {
+  const { host, port } = testEnv.emulators.firestore;
+  const iat = Math.floor(Date.now() / 1000);
+  const header = base64url({ alg: 'none', typ: 'JWT' });
+  const payload = base64url({
+    sub: uid,
+    user_id: uid,
+    iat,
+    exp: iat + 3600,
+    aud: projectId,
+    iss: `https://securetoken.google.com/${projectId}`,
+    firebase: { sign_in_provider: 'custom', identities: {} },
+  });
+  const token = `${header}.${payload}.`;
+  const body = {
+    writes: writes.map(({ path, data }) => ({
+      update: {
+        name: `projects/${projectId}/databases/(default)/documents/${path}`,
+        fields: encodeRestFields(data),
+      },
+    })),
+  };
+  const res = await fetch(
+    `http://${host}:${port}/v1/projects/${projectId}/databases/(default)/documents:commit`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    },
+  );
+  return res.status;
+}
