@@ -476,6 +476,11 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Behaviour: findings 1 to 8 and 10 of `docs/progress/reviews/m6-ui.md`: settings fields fit at 200% text, a new booking starts inside business hours, one message at a time, and errors say what to do next.
 - Acceptance: `A-ALL`, in India time and UTC.
 
+### [x] M6-12 Re-review fixes
+- Files (owned): `models/booking.dart`, `models/app_user.dart`, their tests, `firestore-tests/test/slot-days.test.mjs`.
+- Behaviour: optional booking fields the app cannot read are ignored, so one bad booking neither stops the sync nor disappears; the move-sent-twice test now covers the fix.
+- Acceptance: `A-ALL` + `A-RULES`.
+
 ---
 
 ## Task dependency order and owner roles

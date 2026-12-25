@@ -38,7 +38,7 @@ Collections: `users`, `rooms`, `bookings`, `amenities`, `notifications`, `settin
 | `users/{uid}` | self, or admin | self, with `role == 'member'` (no `isActive`/`active`/`isAdmin`) | self, with `role` unchanged and admin-managed keys untouched; or admin | admin |
 | `rooms/*`, `amenities/*` | signed-in | admin | admin | admin |
 | `settings/app` | signed-in | admin | admin | admin |
-| `bookings/*` | signed-in | signed-in active user (`userId == auth.uid` or admin), `startTime < endTime`, valid initial status, valid `day`/`slots`, matching day document | owner (active) or admin, `userId` unchanged, `startTime < endTime`, valid transition, matching day documents | active owner (live bookings only) or admin, slots released |
+| `bookings/*` | signed-in | signed-in active user (`userId == auth.uid` or admin), `startTime < endTime`, `status` required and a valid initial status, valid `day`/`slots` (whole-number types checked), matching day document | owner (active) or admin, `userId` unchanged, `startTime < endTime`, valid transition, matching day documents | active owner (live bookings only) or admin, slots released |
 | `rooms/{roomId}/days/{day}` | signed-in | active user, only together with the booking named in `lastBooking`, and only by the slots that booking takes or frees | same as create | **denied** |
 | `notifications/*` | target user, or admin | admin | target user (only `read`/`readAt` fields), or admin | admin |
 

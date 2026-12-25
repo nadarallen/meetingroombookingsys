@@ -4,11 +4,11 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 
 ## Handoff
 - **Date:** 2026-12-25.
-- **State:** M6-00 to M6-11 built on `t3/mrbs-m4-m5`.
+- **State:** M6-00 to M6-12 built on `t3/mrbs-m4-m5`.
 - **Review:** `docs/progress/reviews/m6.md` rejected `9924f1f`; client and rules fixes are committed.
 - **Slot integrity:** ADR 0002 accepted by Allen 2026-12-25; rules and client built, B2 and B3 closed pending review.
-- **Second review:** `docs/progress/reviews/m6-slot-integrity.md` and `m6-slot-integrity-security.md`; findings fixed in M6-10. Screen check: `m6-ui.md`, fixed in M6-11.
-- **Next action:** re-review of M6-10, then ask Allen about pushing.
+- **Second review:** `docs/progress/reviews/m6-slot-integrity.md` and `m6-slot-integrity-security.md`; findings fixed in M6-10. Screen check: `m6-ui.md`, fixed in M6-11. Re-reviews approve; their last findings are fixed in M6-12.
+- **Next action:** ask Allen about pushing. Watch: the "10 clients" rules test failed once in about 60 runs on a busy machine, cause unknown.
 - **User actions (still open):** U-1..U-6 per `docs/RELEASING.md` (U-6, the rules deploy, is on hold) and U-7 (demo account).
 - **Constraint:** Do not push, merge, or deploy without Allen's OK.
 
@@ -25,7 +25,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M3 | Security docs, (D2) rules hardening, key hygiene (M3-01..03) | implementation | SECURITY.md, firestore.rules, firestore-tests/**, listed lib files | done \| M3-01..03 done (check_no_ai_defines.sh wired in CI; APK UNVERIFIED) |
 | M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | done | M4-01..03 done; awaiting coordinator review |
 | M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | in progress | M5-01 user-assisted: pending U-7; M5-02, M5-03 done; awaiting final QA | — |
-| M6 | Three gaps and UI P1 (M6-00..06) | implementation | see the plan | review | M6-00..11 built; re-review in progress |
+| M6 | Three gaps and UI P1 (M6-00..06) | implementation | see the plan | review | M6-00..12 built and reviewed; push waits for Allen |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
 
 Status values: todo · in progress · review · done · blocked · pending user approval
