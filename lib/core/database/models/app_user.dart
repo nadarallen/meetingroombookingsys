@@ -123,7 +123,13 @@ class AppUser {
   static DateTime _fromTimestamp(dynamic value) {
     if (value == null) return DateTime.now();
     if (value is DateTime) return value.toLocal();
-    if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
+    // Outside DateTime's range the constructor throws, which would drop the
+    // whole document.
+    if (value is int) {
+      return value.abs() <= 8640000000000000
+          ? DateTime.fromMillisecondsSinceEpoch(value)
+          : DateTime.now();
+    }
     final fromTs = _timestampToDate(value);
     if (fromTs != null) return fromTs;
     final parsed = DateTime.tryParse(value.toString());

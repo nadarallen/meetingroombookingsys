@@ -80,6 +80,44 @@ void main() {
       expect(bookings.first.syncStatus, SyncStatus.synced);
     });
 
+    test('one badly formed booking does not stop the others from syncing',
+        () async {
+      final start = DateTime.utc(2026, 6, 16, 9);
+      for (final (index, extra) in <Map<String, Object?>>[
+        {},
+        {
+          'metadata': {'x': double.nan},
+        },
+        {
+          'metadata': {'when': Timestamp.fromDate(start)},
+        },
+        {'metadata': 'text', 'title': 123, 'noShowRiskScore': double.infinity},
+        {'createdAt': 9000000000000000000},
+        {
+          'metadata': {'seats': 4},
+        },
+      ].indexed) {
+        await firestore.collection('bookings').doc('b-$index').set({
+          ...aBooking(
+            id: 'b-$index',
+            startTime: start.add(Duration(hours: index)),
+            endTime: start.add(Duration(hours: index + 1)),
+          ).toCloudMap(),
+          ...extra,
+        });
+      }
+
+      await syncManager.syncFromCloud();
+
+      final cached = {
+        for (final b in await localDb.getBookings()) b.id: b,
+      };
+      expect(
+          cached.keys, unorderedEquals([for (var i = 0; i < 6; i++) 'b-$i']));
+      expect(cached['b-1']!.metadata, isEmpty);
+      expect(cached['b-5']!.metadata, {'seats': 4});
+    });
+
     test('syncFromCloud tolerates permission-denied on the users list',
         () async {
       final mockRemote = _MockFirestoreService();

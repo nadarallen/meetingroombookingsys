@@ -614,7 +614,9 @@ void main() {
       );
       final scriptedService =
           FirestoreService(firestore: scripted, delay: noDelay);
+      scripted.attempts = 1; // Let the setup create through.
       await scriptedService.createBookingWithConflictCheck(initial);
+      scripted.attempts = 0; // Refuse the move once.
 
       await scriptedService.updateBookingWithConflictCheck(moved);
 
@@ -632,6 +634,26 @@ void main() {
           .get();
       expect(oldDaySnap.data()?['taken'], isEmpty);
       expect(newDaySnap.data()?['taken'], newDay.slots);
+    });
+
+    test('out-of-range optional numbers do not drop a booking', () async {
+      final start = DateTime.utc(2026, 6, 15, 9);
+      final booking = aBooking(
+        id: 'b-odd',
+        startTime: start,
+        endTime: start.add(const Duration(hours: 1)),
+      );
+      await firestore.collection('bookings').doc('b-odd').set({
+        ...booking.toCloudMap(),
+        'noShowRiskScore': double.nan,
+        'createdAt': 9000000000000000000,
+        'updatedAt': -9000000000000000000,
+      });
+
+      final fetched = await service.fetchBookings();
+
+      expect(fetched.map((b) => b.id), ['b-odd']);
+      expect(fetched.single.noShowRiskScore, isNull);
     });
 
     test('day document seeded with doubles allows create and stores ints',

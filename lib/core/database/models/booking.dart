@@ -197,17 +197,27 @@ class Booking {
       notes: map['notes'] is String ? map['notes'] as String : null,
       createdAt: _fromTimestamp(map['createdAt']),
       updatedAt: _fromTimestamp(map['updatedAt']),
-      metadata: map['metadata'] is Map
-          ? Map<String, dynamic>.from(map['metadata'] as Map)
-          : const {},
+      metadata: _cloudMetadata(map['metadata']),
       syncStatus: map['syncStatus'] is String
           ? map['syncStatus'] as String
           : SyncStatus.synced,
-      noShowRiskScore: map['noShowRiskScore'] is num
+      noShowRiskScore: map['noShowRiskScore'] is num &&
+              (map['noShowRiskScore'] as num).isFinite
           ? (map['noShowRiskScore'] as num).toInt()
           : null,
       checkedIn: map['checkedIn'] is bool ? map['checkedIn'] as bool : null,
     );
+  }
+
+  /// The local cache stores metadata as JSON, and one value it can't encode
+  /// would fail the whole batch, so such metadata is dropped.
+  static Map<String, dynamic> _cloudMetadata(Object? raw) {
+    if (raw is! Map) return const {};
+    try {
+      return jsonDecode(jsonEncode(raw)) as Map<String, dynamic>;
+    } catch (_) {
+      return const {};
+    }
   }
 
   static Map<String, dynamic> _decodeMetadata(String? raw) {
@@ -224,8 +234,12 @@ class Booking {
   static DateTime _fromTimestamp(dynamic value) {
     if (value == null) return DateTime.now();
     if (value is DateTime) return value.toLocal();
+    // Outside DateTime's range the constructor throws, which would drop the
+    // whole document.
     if (value is int) {
-      return DateTime.fromMillisecondsSinceEpoch(value);
+      return value.abs() <= 8640000000000000
+          ? DateTime.fromMillisecondsSinceEpoch(value)
+          : DateTime.now();
     }
     final fromTs = _timestampToDate(value);
     if (fromTs != null) return fromTs;
