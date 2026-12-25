@@ -37,15 +37,15 @@ The layering is not uniform: auth has a repository interface, while booking view
 **Limits (be ready to say these):**
 
 - Fixed: `Booking.fromCloudMap` and `AppUser.fromCloudMap` once ignored Firestore `Timestamp` values, so a booking read from the cloud got the current time as its start and end. They now convert with `toDate()`, and a test writes a booking to Firestore, reads it back and checks both times.
-- The Firestore overlap query runs inside `runTransaction` but not through the transaction object, so it is not isolated. Two clients can both pass the check.
-- Queued edits are pushed through the create path, and `failed` rows are retried.
-- `initialize()` still downloads before pushing. Unsent rows are skipped, but a queued edit then overwrites any newer cloud edit (last write wins).
-- Rows deleted in the cloud are not removed from the local cache.
-- There is no connectivity listener or retry timer. If the first sync fails (for example, signed out, so the rules deny the read), listeners are not attached until a later app start.
-- When a write fails offline, the UI reports an error even though the row is saved as pending.
+- Schema v6 adds an explicit outbox (`pendingOp`, attempt count, last error) and pushes before pulling, one row at a time, with retries on sign-in, app resume, and a backoff timer. Logout clears local data.
+- `slotLocks` prevent double bookings in the app, but the security rules do not yet force every client to use them (proposed in `docs/decisions/0002-slot-lock-integrity.md`).
 - Room writes swallow cloud errors and are not queued.
 
-**A better design** would keep an explicit outbox of operations (create, update, delete) with retry and backoff, push before pulling, and do the overlap check on the server, for example with per-room time-slot documents written in one transaction.
+## 2a. Check-in, confirmation modes, and queued changes
+
+- **Confirmation modes** are stored in `settings/app` and chosen in admin settings: `auto_confirm_checkin` (default), `admin_approval`, and `auto_confirm`.
+- **Check-in** is available inside the check-in window for confirmed bookings; missed check-ins are reconciled to `noShow` and release their slot locks, while past confirmed bookings become `completed`.
+- **Queued changes** are stored in the SQLite v6 outbox (`create`, `update`, `status`, `delete`) and pushed before pulling so offline edits and cancellations sync when connectivity returns.
 
 ## 3. Firebase security model
 
@@ -117,7 +117,7 @@ Two caveats: the fix is live only after `firebase deploy --only firestore:rules`
 13. **Why is a committed Firebase key acceptable?** It is a client identifier. Rules and key restrictions control access.
 14. **Then what must never be committed?** Keystores, service-account JSON and AI provider keys.
 15. **Why not ship the AI key with `--dart-define`?** The value is compiled into the APK and can be extracted. A real product would call the AI through a server that holds the key.
-16. **How do admins get created?** By setting `role: 'admin'` in the Firebase console. The in-app "Make Admin" button writes a different field and grants nothing.
+16. **How do admins get created?** By setting `role: 'admin'` in the Firebase console or via the admin Users tab (which updates `users/{uid}.role` with a last-admin guard).
 17. **Why both fakes and an emulator?** Speed for logic, fidelity for rules.
 18. **What do the coverage gates mean?** At least 70% on core logic and 30% overall (81.0% and 44.9% on 2026-12-23). Large UI pages are lightly tested.
 19. **Why pin actions by SHA?** A compromised or moved tag cannot change what runs.

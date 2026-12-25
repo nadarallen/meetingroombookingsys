@@ -7,15 +7,21 @@
 A Flutter app for finding and booking meeting rooms, backed by Firebase Authentication and Firestore with a local SQLite cache.
 It is a portfolio and learning project: read [Limitations](#limitations) before relying on it.
 
-> **Screenshots and demo GIF: not captured yet.** They need a real device and a demo account. They will be added under `docs/media/`.
->
-> | Login | Home | Rooms |
-> |---|---|---|
-> | pending | pending | pending |
->
-> | Booking form | My bookings | Admin dashboard |
-> |---|---|---|
-> | pending | pending | pending |
+## Screenshots
+
+| Login | Home | Rooms |
+|---|---|---|
+| <img src="docs/media/login.png" width="220" alt="Login screen with email and password fields"> | <img src="docs/media/home.png" width="220" alt="Home screen with quick actions and recommendations"> | <img src="docs/media/rooms.png" width="220" alt="Rooms list with search, directions and booking buttons"> |
+
+| Booking form | My bookings | Admin dashboard |
+|---|---|---|
+| <img src="docs/media/booking-form.png" width="220" alt="Booking form with date, start time, and duration presets"> | <img src="docs/media/my-bookings.png" width="220" alt="My bookings screen showing upcoming bookings and a check-in button"> | <img src="docs/media/admin-dashboard.png" width="220" alt="Admin dashboard with overview, users, bookings, analytics, and settings"> |
+
+| My bookings (dark theme) |
+|---|
+| <img src="docs/media/my-bookings-dark.png" width="220" alt="My bookings screen in dark theme"> |
+
+Rendered from the app's own screens with sample data, not photographed on a device. Regenerate with `flutter test tool/readme_screenshots_test.dart`.
 
 ## Download
 
@@ -38,10 +44,13 @@ apksigner verify --print-certs meetingroombookingsys-<tag>.apk
 ## Features
 
 - Email and password sign-up and sign-in, password reset, "remember me" and profile editing.
+- Bottom navigation (Home, Rooms, My bookings, and Admin for admins).
 - Room list with search, plus admin create, edit and delete.
-- Booking create, edit and cancel, with overlap checks.
-- Local SQLite cache of rooms and bookings.
-- Admin dashboard (overview, rooms, bookings, users, analytics) for accounts whose `role` is `admin`.
+- Booking create, edit and cancel, with overlap checks, check-in, and My bookings with upcoming and history tabs.
+- Three confirmation modes (auto-confirm with check-in as the default, admin approval, auto-confirm only) chosen in admin settings.
+- Booking limits (business hours, maximum length, how far ahead).
+- Local SQLite cache of rooms and bookings; offline changes are queued and sent later.
+- Admin dashboard (overview, rooms, bookings, users, analytics, settings) for accounts whose `role` is `admin`, with role and deactivate controls.
 - Light and dark theme that follows the device setting or a saved choice.
 - Map view and AI concierge chat, both of which need your own API keys.
 
@@ -70,13 +79,14 @@ flutter test --coverage
 (cd firestore-tests && npm ci && npm test)   # Firestore rules, on the local emulator
 ```
 
-Measured locally on 2026-12-23 with Flutter 3.47.9:
+Measured locally on 2026-12-25 with Flutter 3.47.9:
 
 | Measure | Result | CI gate |
 |---|---|---|
-| Flutter tests | 112 passed | all pass |
-| Line coverage, core logic (utils, database, view models, ML, AI, maps services) | 81.0% | at least 70% |
-| Line coverage, all files in the report | 44.9% | at least 30% |
+| Flutter tests | 218 passed | all pass |
+| Firestore rules tests | 37 passed | all pass |
+| Line coverage, core logic (utils, database, view models, ML, AI, maps services) | 85.5% | at least 70% |
+| Line coverage, all files in the report | 68.9% | at least 30% |
 
 [CI](.github/workflows/ci.yml) runs a secret scan, format check, analysis, tests with coverage gates, a release APK build and the Firestore rules tests. The integration test runs only on manual dispatch. The `functions` job is allowed to fail. Tagged releases are built by [the release workflow](.github/workflows/release.yml); see [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -86,15 +96,16 @@ See [SECURITY.md](SECURITY.md) for reporting, the Firebase security model and kn
 
 ## Limitations
 
-Known defects:
+Known limitations:
 
-- The double-booking check is not atomic: two devices booking at the same moment can both succeed.
-- Queued changes are retried only when the app starts, and the first cloud sync is not retried after you sign in.
-- "Make Admin" in user management writes an `isAdmin` field that grants nothing. Set `role` in the Firebase console instead.
+- Double booking is prevented by the app's slot locks, but the security rules do not yet force every client to use them, so a modified client could bypass them. A redesign is proposed in [docs/decisions/0002-slot-lock-integrity.md](docs/decisions/0002-slot-lock-integrity.md). Do not deploy these rules to production until it is decided.
+- Booking limits are checked by the app, not by the rules.
+- Every signed-in user can read all bookings, including titles and notes.
+- A signed-in account without a user document counts as active.
+- Not tested on a physical device.
 
 Scope:
 
-- There is no approval flow: a booking is `pending` until the server accepts it, then `confirmed`. Bookings stored as `pending` by an earlier build stay so until edited.
 - Cloud Functions are an unmodified template. No functions are deployed by this project.
 - The admin broadcast is simulated: it sends nothing to other devices.
 - The AI concierge and Google Maps need your own keys and are not configured in release builds. Keys passed with `--dart-define` can be extracted from an APK.

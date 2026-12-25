@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Bottom navigation (Home, Rooms, My bookings, and Admin for admins), My bookings with Upcoming and History tabs, and a unified booking form with 15-minute steps and duration presets.
+- 15-minute slot-lock documents (`slotLocks`) and three confirmation modes (`auto_confirm_checkin` default, `approval`, `auto_confirm_only`) configured in `settings/app`.
+- Check-in flow with automatic `noShow` and `completed` lifecycle reconciliation.
+- Admin deep links (`/admin/users`, `/admin/analytics`, `/admin/settings`), role and active toggles, and booking limits (business hours, maximum length, booking horizon).
+- Local SQLite schema v6 outbox for queued creates, updates, status changes, and deletes, with retry on sign-in, app resume, and backoff.
+
+### Changed
+- Removed the broken "Make Admin" (`isAdmin`) control; admin role changes now update `users/{uid}.role` directly with a last-admin guard.
+- Labelled the admin broadcast screen as simulated.
+- Cleared local SQLite data on logout.
+
+### Fixed
+- Queued deletes are sent as deletes rather than status updates, and offline saves report that they will sync later.
+- Enforced booking limits, check-in UI, and lifecycle rules in the client and sync layer.
+
+### Security
+- Updated `firestore.rules` for `slotLocks`, `settings/app`, booking status transitions, deactivated-user restrictions, and active-admin checks (pending ADR 0002 before deployment).
+
 ## [1.0.0] - 2026-12-23
 
 > **Upgrade notice:** Any existing debug-signed install must be uninstalled before installing `v1.0.0`, because the release APK uses a new release signing certificate.

@@ -443,7 +443,7 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Tests: the tests named for T1 to T5 in the research doc, plus bottom navigation and map colour tests.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 
-### [ ] M6-06 Docs
+### [x] M6-06 Docs
 - Files (owned): `README.md` (the new top section only), `docs/LEARNING.md`, `CHANGELOG.md`, `docs/RELEASING.md` (rules deploy note), `docs/progress/TASKS.md`.
 - Behaviour: Limitations updated to match (the three gaps are gone; what still remains is stated); rules deploy (U-6) is required before the new client is used.
 - Acceptance: `A-ALL` + `A-RULES`.

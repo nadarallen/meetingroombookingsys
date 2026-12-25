@@ -143,7 +143,7 @@ class RecommendationService {
     if (userRoomBookings > 0) {
       final percentage = (userRoomBookings / userBookings.length * 100).round();
       reasons.add(
-          'You\'ve booked this room $userRoomBookings times ($percentage% of your bookings)');
+          'You\'ve booked this room $userRoomBookings ${userRoomBookings == 1 ? 'time' : 'times'} ($percentage% of your bookings)');
     }
 
     if (room.location.isNotEmpty) {
