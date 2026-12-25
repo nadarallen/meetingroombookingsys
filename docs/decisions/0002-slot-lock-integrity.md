@@ -270,3 +270,15 @@ No rules have been released, so no staged rollout is needed. Ship rules and clie
 - A: access-call limits make it incompatible with 4 h bookings and 15-minute slots.
 - C1: needs the Blaze plan.
 - C2: does not prevent double booking.
+
+## Independent critique (2026-12-25)
+
+Details: [`docs/research/slot-lock-integrity-critique.md`](../research/slot-lock-integrity-critique.md). Verdict: accept option B with changes. No attempt to double book, block a room without a booking or free another member's slot succeeded. If option B is approved, these changes are part of it and override the text above:
+
+1. Keep the current booking delete and transition conditions in `firestore.rules`, and add the day-document check to them.
+2. Retry the client transaction on `permission-denied`, then re-read the day document to tell a lost race from a real conflict. Without this, most simultaneous bookings of the same room and day failed in the emulator, even for different times.
+3. Use one fixed-offset local day per booking, with no booking across local midnight, to stay clear of the rules expression limit. This assumes a single site. Add a worst-case headroom test.
+4. Allow a day document to change only together with its booking.
+5. Delete existing bookings and locks, or backfill the day documents too.
+
+Status stays Proposed until Allen decides.
