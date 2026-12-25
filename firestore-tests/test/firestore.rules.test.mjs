@@ -848,7 +848,14 @@ describe('Firestore Security Rules', () => {
         memberDb
           .collection('bookings')
           .doc('b-approval')
-          .set(validBookingCloudMap(MEMBER_UID, { status: 'pending' })),
+          .set(
+            validBookingCloudMap(MEMBER_UID, {
+              status: 'pending',
+              // In progress now, so the check-in below is inside its window.
+              startTime: new Date(Date.now() - 5 * 60 * 1000),
+              endTime: new Date(Date.now() + 55 * 60 * 1000),
+            }),
+          ),
       );
 
       // Owner cannot self-confirm or reject
@@ -950,6 +957,216 @@ describe('Firestore Security Rules', () => {
           .collection('bookings')
           .doc('b-deact-other')
           .set(validBookingCloudMap(OTHER_UID)),
+      );
+    });
+
+    it('deactivated admin cannot write settings, rooms or users', async () => {
+      const DEACT_ADMIN = 'user-admin-deact';
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().collection('users').doc(DEACT_ADMIN).set({
+          fullName: 'Deactivated Admin',
+          email: 'deact-admin@example.com',
+          employeeId: 'EMP-0002',
+          department: 'IT',
+          role: 'admin',
+          isActive: false,
+        });
+      });
+      await seedMemberDoc(MEMBER_UID);
+      const deactDb = testEnv.authenticatedContext(DEACT_ADMIN).firestore();
+
+      await assertFails(
+        deactDb.collection('settings').doc('app').set({
+          confirmationMode: 'approval',
+        }),
+      );
+      await assertFails(
+        deactDb.collection('rooms').doc('room-new').set(validRoomCloudMap()),
+      );
+      await assertFails(
+        deactDb.collection('users').doc(MEMBER_UID).update({ role: 'admin' }),
+      );
+    });
+
+    it('deactivated owner cannot delete booking', async () => {
+      await seedMemberDoc(MEMBER_UID, { isActive: false });
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context
+          .firestore()
+          .collection('bookings')
+          .doc('b-deact-del')
+          .set(validBookingCloudMap(MEMBER_UID, { status: 'confirmed' }));
+      });
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      await assertFails(memberDb.collection('bookings').doc('b-deact-del').delete());
+    });
+
+    it('owner cannot delete a noShow booking, but can delete confirmed; admin can delete noShow', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await db
+          .collection('bookings')
+          .doc('b-noshow-del')
+          .set(validBookingCloudMap(MEMBER_UID, { status: 'noShow' }));
+        await db
+          .collection('bookings')
+          .doc('b-conf-del')
+          .set(validBookingCloudMap(MEMBER_UID, { status: 'confirmed' }));
+      });
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+      await assertFails(memberDb.collection('bookings').doc('b-noshow-del').delete());
+      await assertSucceeds(memberDb.collection('bookings').doc('b-conf-del').delete());
+      await assertSucceeds(adminDb.collection('bookings').doc('b-noshow-del').delete());
+    });
+
+    it('early check-in denied, in-window check-in allowed', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const now = Date.now();
+      const futureStart = new Date(now + 60 * 60 * 1000);
+      const futureEnd = new Date(now + 120 * 60 * 1000);
+      const windowStart = new Date(now - 5 * 60 * 1000);
+      const windowEnd = new Date(now + 55 * 60 * 1000);
+
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await db.collection('bookings').doc('b-early-ci').set(
+          validBookingCloudMap(MEMBER_UID, {
+            status: 'confirmed',
+            startTime: futureStart,
+            endTime: futureEnd,
+          }),
+        );
+        await db.collection('bookings').doc('b-window-ci').set(
+          validBookingCloudMap(MEMBER_UID, {
+            status: 'confirmed',
+            startTime: windowStart,
+            endTime: windowEnd,
+          }),
+        );
+      });
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      await assertFails(
+        memberDb.collection('bookings').doc('b-early-ci').update({ checkedIn: true }),
+      );
+      await assertSucceeds(
+        memberDb.collection('bookings').doc('b-window-ci').update({ checkedIn: true }),
+      );
+    });
+
+    it('complete before end denied, after end allowed; noShow before start denied, after start allowed', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const now = Date.now();
+      const futureStart = new Date(now + 60 * 60 * 1000);
+      const futureEnd = new Date(now + 120 * 60 * 1000);
+      const pastStart = new Date(now - 120 * 60 * 1000);
+      const pastEnd = new Date(now - 60 * 60 * 1000);
+
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await db.collection('bookings').doc('b-future').set(
+          validBookingCloudMap(MEMBER_UID, {
+            status: 'confirmed',
+            startTime: futureStart,
+            endTime: futureEnd,
+          }),
+        );
+        await db.collection('bookings').doc('b-past-complete').set(
+          validBookingCloudMap(MEMBER_UID, {
+            status: 'confirmed',
+            startTime: pastStart,
+            endTime: pastEnd,
+          }),
+        );
+        await db.collection('bookings').doc('b-past-noshow').set(
+          validBookingCloudMap(MEMBER_UID, {
+            status: 'confirmed',
+            startTime: pastStart,
+            endTime: pastEnd,
+          }),
+        );
+      });
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      await assertFails(
+        memberDb.collection('bookings').doc('b-future').update({ status: 'completed' }),
+      );
+      await assertFails(
+        memberDb.collection('bookings').doc('b-future').update({ status: 'noShow' }),
+      );
+      await assertSucceeds(
+        memberDb.collection('bookings').doc('b-past-complete').update({ status: 'completed' }),
+      );
+      await assertSucceeds(
+        memberDb.collection('bookings').doc('b-past-noshow').update({ status: 'noShow' }),
+      );
+    });
+
+    it('approval mode move requires pending, title edit stays confirmed; auto mode move stays confirmed', async () => {
+      await seedMemberDoc(MEMBER_UID);
+      const now = Date.now();
+      const start = new Date(now + 60 * 60 * 1000);
+      const end = new Date(now + 120 * 60 * 1000);
+
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await db.collection('settings').doc('app').set({
+          confirmationMode: 'approval',
+        });
+        await db.collection('bookings').doc('b-app-edit').set(
+          validBookingCloudMap(MEMBER_UID, {
+            status: 'confirmed',
+            startTime: start,
+            endTime: end,
+          }),
+        );
+        await db.collection('bookings').doc('b-auto-edit').set(
+          validBookingCloudMap(MEMBER_UID, {
+            status: 'confirmed',
+            startTime: start,
+            endTime: end,
+          }),
+        );
+      });
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+      // Approval mode: move without pending denied
+      await assertFails(
+        memberDb.collection('bookings').doc('b-app-edit').update({
+          roomId: 'room-beta',
+          status: 'confirmed',
+        }),
+      );
+      // Approval mode: title-only edit staying confirmed allowed
+      await assertSucceeds(
+        memberDb.collection('bookings').doc('b-app-edit').update({
+          title: 'Updated Title',
+          status: 'confirmed',
+        }),
+      );
+      // Approval mode: move with pending allowed
+      await assertSucceeds(
+        memberDb.collection('bookings').doc('b-app-edit').update({
+          roomId: 'room-beta',
+          status: 'pending',
+        }),
+      );
+
+      // Auto mode: move staying confirmed allowed
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().collection('settings').doc('app').set({
+          confirmationMode: 'auto_confirm_checkin',
+        });
+      });
+      await assertSucceeds(
+        memberDb.collection('bookings').doc('b-auto-edit').update({
+          roomId: 'room-beta',
+          status: 'confirmed',
+        }),
       );
     });
   });

@@ -1305,5 +1305,102 @@ void main() {
       expect(saved?.status, BookingStatus.noShow);
       expect(saved?.syncStatus, SyncStatus.synced);
     });
+
+    test(
+        'approval mode: title-only edit stays confirmed, room or time edit becomes pending',
+        () async {
+      await remoteService.upsertAppSettings(const AppSettings(
+        confirmationMode: ConfirmationMode.approval,
+      ));
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertRoom(aRoom(id: 'room-2'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+
+      final confirmed = aBooking(
+        id: 'b-app-title',
+        roomId: 'room-1',
+        startTime: DateTime(2026, 6, 15, 10, 0),
+        endTime: DateTime(2026, 6, 15, 11, 0),
+        status: BookingStatus.confirmed,
+        syncStatus: SyncStatus.synced,
+      );
+      await localDb.upsertBooking(confirmed);
+      await remoteService.upsertBooking(confirmed);
+
+      await syncManager.updateBooking(confirmed.copyWith(title: 'Renamed'));
+      expect((await localDb.getBookingById('b-app-title'))?.status,
+          BookingStatus.confirmed);
+
+      await syncManager.updateBooking(confirmed.copyWith(roomId: 'room-2'));
+      expect((await localDb.getBookingById('b-app-title'))?.status,
+          BookingStatus.pending);
+    });
+
+    test(
+        'approval mode offline: queued title-only edit stays confirmed on push, queued move becomes pending',
+        () async {
+      final mockRemote = _MockFirestoreService();
+      when(() => mockRemote.fetchAppSettings()).thenAnswer(
+        (_) async => const AppSettings(
+          confirmationMode: ConfirmationMode.approval,
+        ),
+      );
+      var callCount = 0;
+      when(() => mockRemote.updateBookingWithConflictCheck(any()))
+          .thenAnswer((_) async {
+        callCount++;
+        if (callCount <= 2) {
+          throw FirebaseException(
+              plugin: 'cloud_firestore', code: 'unavailable');
+        }
+      });
+
+      final offlineSync = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteService: mockRemote,
+        clock: () => testNow,
+      );
+      addTearDown(offlineSync.dispose);
+
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      await localDb.upsertRoom(aRoom(id: 'room-2'));
+      await localDb.upsertUser(anAppUser(id: 'user-1'));
+
+      final titleBooking = aBooking(
+        id: 'b-off-title',
+        roomId: 'room-1',
+        startTime: DateTime(2026, 6, 15, 10, 0),
+        endTime: DateTime(2026, 6, 15, 11, 0),
+        status: BookingStatus.confirmed,
+        syncStatus: SyncStatus.synced,
+      );
+      final moveBooking = aBooking(
+        id: 'b-off-move',
+        roomId: 'room-1',
+        startTime: DateTime(2026, 6, 15, 12, 0),
+        endTime: DateTime(2026, 6, 15, 13, 0),
+        status: BookingStatus.confirmed,
+        syncStatus: SyncStatus.synced,
+      );
+      await localDb.upsertBooking(titleBooking);
+      await localDb.upsertBooking(moveBooking);
+
+      await expectLater(
+        offlineSync
+            .updateBooking(titleBooking.copyWith(title: 'Offline Title')),
+        throwsA(isA<FirebaseException>()),
+      );
+      await expectLater(
+        offlineSync.updateBooking(moveBooking.copyWith(roomId: 'room-2')),
+        throwsA(isA<FirebaseException>()),
+      );
+
+      await offlineSync.pushPendingChanges();
+
+      expect((await localDb.getBookingById('b-off-title'))?.status,
+          BookingStatus.confirmed);
+      expect((await localDb.getBookingById('b-off-move'))?.status,
+          BookingStatus.pending);
+    });
   });
 }

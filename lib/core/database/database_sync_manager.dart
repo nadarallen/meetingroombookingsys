@@ -289,7 +289,9 @@ class DatabaseSyncManager {
     } else if (booking.checkedIn == true) {
       acceptedStatus = BookingStatus.confirmed;
     } else if (settings.confirmationMode == ConfirmationMode.approval) {
-      acceptedStatus = BookingStatus.pending;
+      acceptedStatus = booking.pendingOp == PendingOp.update
+          ? booking.status
+          : BookingStatus.pending;
     } else {
       acceptedStatus = BookingStatus.confirmed;
     }
@@ -481,11 +483,29 @@ class DatabaseSyncManager {
         ? PendingOp.create
         : PendingOp.update;
 
-    // Unsent edits are unconfirmed until the server accepts them.
+    final moved = existing == null ||
+        booking.roomId != existing.roomId ||
+        booking.startTime != existing.startTime ||
+        booking.endTime != existing.endTime;
+
+    final BookingStatus pendingStatus;
+    if (booking.status == BookingStatus.cancelled ||
+        booking.status == BookingStatus.rejected ||
+        booking.status == BookingStatus.completed ||
+        booking.status == BookingStatus.noShow) {
+      pendingStatus = booking.status;
+    } else if (booking.checkedIn == true) {
+      pendingStatus = BookingStatus.confirmed;
+    } else if (existing?.status == BookingStatus.confirmed && !moved) {
+      pendingStatus = BookingStatus.confirmed;
+    } else {
+      pendingStatus = BookingStatus.pending;
+    }
+
+    // Unsent edits are unconfirmed until the server accepts them, except
+    // non-moving edits on an already-confirmed booking.
     final pending = booking.copyWith(
-      status: booking.status == BookingStatus.cancelled
-          ? BookingStatus.cancelled
-          : BookingStatus.pending,
+      status: pendingStatus,
       syncStatus: SyncStatus.pendingUp,
       pendingOp: nextOp,
       syncAttempts: 0,
