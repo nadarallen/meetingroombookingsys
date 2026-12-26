@@ -195,4 +195,42 @@ describe("buildApp error handling and validation", () => {
 		expect(res1.json().ip).toBe("198.51.100.2");
 		await app1.close();
 	});
+
+	it("returns 400 invalid_request for a malformed UUID in path params", async () => {
+		const app = await buildApp({
+			config: testConfig,
+			pool: dummyPool,
+			clock: () => new Date("2026-01-01T00:00:00.000Z"),
+			logger: false,
+		});
+
+		app.get(
+			"/items/:id",
+			{
+				schema: {
+					params: Type.Object({ id: Type.String({ format: "uuid" }) }),
+				},
+			},
+			async () => ({ ok: true }),
+		);
+
+		const res = await app.inject({ method: "GET", url: "/items/not-a-uuid" });
+		expect(res.statusCode).toBe(400);
+		expect(res.json().error.code).toBe("invalid_request");
+		await app.close();
+	});
+
+	it("fails at startup if a /v1 route declares neither public nor an auth guard", async () => {
+		const app = await buildApp({
+			config: testConfig,
+			pool: dummyPool,
+			clock: () => new Date("2026-01-01T00:00:00.000Z"),
+			logger: false,
+		});
+
+		expect(() => {
+			app.get("/v1/unguarded", async () => ({ ok: true }));
+		}).toThrow(/must declare public or an auth guard/);
+		await app.close();
+	});
 });

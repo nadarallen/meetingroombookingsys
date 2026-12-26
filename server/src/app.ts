@@ -2,8 +2,12 @@ import { randomUUID } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { Ajv } from "ajv";
+import addFormats from "ajv-formats";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Pool } from "pg";
+import { createAuthGuards } from "./auth/guard.js";
+import { registerAuthRoutes } from "./auth/routes.js";
+import { AuthService } from "./auth/service.js";
 import type { Clock } from "./clock.js";
 import type { Config } from "./config.js";
 import {
@@ -23,28 +27,27 @@ export interface BuildAppOptions {
 export async function buildApp(
 	options: BuildAppOptions,
 ): Promise<FastifyInstance> {
-	const { config, pool, logger } = options;
+	const { config, pool, clock, logger } = options;
 
 	const expectedMigrations = await loadMigrationFiles(defaultMigrationsDir());
 
 	const bodyAjv = new Ajv({
 		removeAdditional: false,
 		coerceTypes: false,
-		allErrors: true,
 	});
+	addFormats.default(bodyAjv);
 	const queryAjv = new Ajv({
 		removeAdditional: false,
 		coerceTypes: true,
-		allErrors: true,
 	});
+	addFormats.default(queryAjv);
 
 	const app = Fastify({
-		logger:
-			logger !== undefined
-				? logger
-				: {
-						level: config.logLevel,
-					},
+		...(typeof logger === "boolean"
+			? { logger }
+			: logger !== undefined
+				? { loggerInstance: logger }
+				: { logger: { level: config.logLevel } }),
 		bodyLimit: 64 * 1024,
 		trustProxy:
 			config.trustProxyHops === 0
@@ -72,6 +75,38 @@ export async function buildApp(
 	});
 
 	registerErrorHandler(app);
+
+	const guards = createAuthGuards(pool, config, clock);
+	const authService = new AuthService(pool, config, clock);
+
+	app.addHook("onRoute", (routeOptions) => {
+		if (!routeOptions.url.startsWith("/v1")) {
+			return;
+		}
+		if (routeOptions.config?.public === true) {
+			return;
+		}
+		const handlers = Array.isArray(routeOptions.preHandler)
+			? routeOptions.preHandler
+			: routeOptions.preHandler
+				? [routeOptions.preHandler]
+				: [];
+		const hasGuard = handlers.some(
+			(h) => h === guards.requireUser || h === guards.requireAdmin,
+		);
+		if (!hasGuard) {
+			throw new Error(
+				`Route ${String(routeOptions.method)} ${routeOptions.url} under /v1 must declare public or an auth guard`,
+			);
+		}
+	});
+
+	await app.register(
+		async (v1) => {
+			await registerAuthRoutes(v1, authService, guards);
+		},
+		{ prefix: "/v1" },
+	);
 
 	app.get("/healthz", { config: { rateLimit: false } }, async () => {
 		return { status: "ok" };

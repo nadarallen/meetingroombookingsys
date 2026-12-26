@@ -491,7 +491,7 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 - Behaviour: Fastify app factory, validated configuration, connection pool, SQL migration runner, the whole schema with the exclusion constraint, error format, request IDs, health checks, graceful stop, test harness on a real PostgreSQL.
 - Acceptance: `A-SERVER`.
 
-### [ ] M7-02 Accounts
+### [x] M7-02 Accounts
 - Behaviour: contract 6.1, plus the token check used by every other route.
 - Acceptance: `A-SERVER`.
 
