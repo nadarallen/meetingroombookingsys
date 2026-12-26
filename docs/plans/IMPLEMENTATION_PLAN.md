@@ -499,7 +499,7 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 - Behaviour: contract 6.2 and 6.3, and the `make-admin` command.
 - Acceptance: `A-SERVER`.
 
-### [ ] M7-04 Bookings
+### [x] M7-04 Bookings
 - Behaviour: contract 6.4 without the job. Many simultaneous requests for one slot give exactly one booking.
 - Acceptance: `A-SERVER`.
 

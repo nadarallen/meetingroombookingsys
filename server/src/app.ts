@@ -10,6 +10,8 @@ import { AmenitiesService } from "./amenities/service.js";
 import { createAuthGuards } from "./auth/guard.js";
 import { registerAuthRoutes } from "./auth/routes.js";
 import { AuthService } from "./auth/service.js";
+import { registerBookingRoutes } from "./bookings/routes.js";
+import { BookingsService } from "./bookings/service.js";
 import type { Clock } from "./clock.js";
 import type { Config } from "./config.js";
 import {
@@ -92,6 +94,7 @@ export async function buildApp(
 	const amenitiesService = new AmenitiesService(pool, clock);
 	const roomsService = new RoomsService(pool, clock);
 	const settingsService = new SettingsService(pool, clock);
+	const bookingsService = new BookingsService(pool, clock);
 
 	app.addHook("onRoute", (routeOptions) => {
 		if (!routeOptions.url.startsWith("/v1")) {
@@ -122,6 +125,7 @@ export async function buildApp(
 			await registerAmenityRoutes(v1, amenitiesService, guards);
 			await registerRoomRoutes(v1, roomsService, guards);
 			await registerSettingsRoutes(v1, settingsService, guards);
+			await registerBookingRoutes(v1, bookingsService, guards);
 		},
 		{ prefix: "/v1" },
 	);

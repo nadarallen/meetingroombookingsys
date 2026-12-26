@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 export type ConfirmationMode =
 	"auto_confirm_checkin" | "approval" | "auto_confirm_only";
@@ -41,8 +41,8 @@ function mapSettingsRow(row: SettingsRow): Settings {
 	};
 }
 
-export async function getSettings(pool: Pool): Promise<Settings> {
-	const result = await pool.query<SettingsRow>(
+export async function getSettings(db: Pool | PoolClient): Promise<Settings> {
+	const result = await db.query<SettingsRow>(
 		`SELECT business_start_hour, business_end_hour, max_booking_minutes,
             booking_horizon_days, confirmation_mode, check_in_window_minutes,
             reminder_minutes_before, site_utc_offset_minutes, updated_at
