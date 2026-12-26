@@ -522,16 +522,28 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 
 # M8: UI revision (added 2026-12-26)
 
-Tasks are written after the coordinator has looked at the current screens. Source: P2 and P3 of `docs/research/ui-ux-update.md`.
+Source: Allen, 2026-12-26 ("revise ui"), a look at the rendered screens, and P2/P3 of `docs/research/ui-ux-update.md`.
+Findings: Home is a menu that repeats the bottom bar; no screen shows when a room is free, only the form says so after everything is filled in; room cards use a third of the screen for three facts; the sign-in page has no name on it; the dashboard gives five numbers the same weight and leaves a hole.
+Direction: keep the app's identity (indigo seed, Material 3, light and dark, Roboto). One new element carries the design: the **day bar**, a thin strip of the business day with the booked parts filled in and a mark for now. It appears on Home, Rooms and the room page, so availability is seen before anything is typed. Everything around it stays quiet: fewer boxes, one filled button on each screen, no new colours outside the scheme and the status pairs, no decorative motion.
+Rules for all tasks: works at 360 dp and 200% text, in dark mode, with TalkBack labels, touch targets of 48 dp, and from 600 dp width; colour is never the only signal; plain sentences in sentence case; times in site time; loading, empty, offline and error states for every list.
 
----
+### [ ] M8-01 Day bar, Home and sync line
+- Files (owned): `lib/core/theme/**`, `lib/shared/widgets/**`, `lib/core/utils/**`, `lib/features/home/**`, related tests.
+- Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 
-## Task dependency order and owner roles
-- **Serial:** M0-01 → M0-02 → M0-03 → M0-04 → M1-01 → … → M5-03. All of it is the `implementation` role (Antigravity, one worktree).
-- **Path ownership:**
-  - M0-03 (format) touches many `lib/` files, so it must land before any M1 task that adds seams in `lib/`.
-  - M3-02 and M4-01 both touch build or CI files, but they are serial, and each one lists the exact lines it changes.
-- **Reviews:**
-  - Claude `qa-reviewer` writes only `docs/progress/reviews/**`.
-  - The coordinator owns `docs/progress/TASKS.md`, `docs/REQUIREMENTS.md`, `docs/PROJECT_BRIEF.md`, `AGENTS.md`, `CLAUDE.md` and `t3.json`.
-  - The architect owns `docs/ARCHITECTURE.md`, `docs/API_CONTRACTS.md`, `docs/decisions/**` and `docs/plans/**`.
+### [ ] M8-02 Rooms and the room page
+- Files (owned): `lib/features/rooms/**`, `lib/features/maps/**`, `lib/core/routing/app_router.dart`, related tests.
+- Acceptance: as M8-01.
+
+### [ ] M8-03 Booking form and My bookings
+- Files (owned): `lib/features/bookings/**`, related tests.
+- Acceptance: as M8-01.
+
+### [ ] M8-04 Sign-in, profile, chat and admin
+- Files (owned): `lib/features/{auth,chat,admin,splash}/**`, related tests.
+- Acceptance: as M8-01.
+
+### [ ] M8-05 Screenshots and documents
+- Files (owned): `tool/readme_screenshots_test.dart`, `docs/media/**`, `README.md` (new top section), `CHANGELOG.md`, `docs/progress/TASKS.md`.
+- Acceptance: `A-ALL`; the coordinator looks at every image.
+- **Exit gate M8:** independent review in `docs/progress/reviews/m8-ui.md`. **STOP.**

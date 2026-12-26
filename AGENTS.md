@@ -62,7 +62,7 @@ This project follows the global delegation-first workflow in `~/.claude/CLAUDE.m
   - `reactivecircus/android-emulator-runner` (manual job only)
 - Banned: state-management migrations (Riverpod, Bloc), any analytics or crash SDK, and `gitleaks-action` (it needs a licence for organisations; use `tool/secret_scan.sh`).
 
-- **M7 and M8 (Allen, 2026-12-26):** `server/` may use `fastify`, `@fastify/rate-limit`, `@fastify/type-provider-typebox`, `typebox`, `pg`, `jose`, and for development `typescript`, `vitest`, `@biomejs/biome`, `tsx`, `@types/node`, `@types/pg`, all pinned exactly. In the app, the Firebase packages and their mocks are removed and nothing is added.
+- **M7 and M8 (Allen, 2026-12-26):** `server/` may use `fastify`, `@fastify/rate-limit`, `@fastify/type-provider-typebox`, `typebox`, `ajv`, `ajv-formats`, `pg`, `jose`, and for development `typescript`, `vitest`, `@biomejs/biome`, `tsx`, `@types/node`, `@types/pg`, all pinned exactly. In the app, the Firebase packages and their mocks are removed and nothing is added.
 
 ## 5. Environment
 - Flutter 3.47.9 / Dart 3.13.7 at `~/Apps/flutter-3.47.9/bin`. Android SDK at `~/Android/Sdk`. There's no AVD yet; creating one with `avdmanager` is allowed.
