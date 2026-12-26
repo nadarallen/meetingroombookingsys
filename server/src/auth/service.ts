@@ -9,6 +9,7 @@ import type { Clock } from "../clock.js";
 import type { Config } from "../config.js";
 import { withTransaction } from "../db/pool.js";
 import { ApiError } from "../errors.js";
+import { sanitizeTextField } from "../text.js";
 import { signAccessToken } from "./jwt.js";
 import {
 	getDummyPasswordHash,
@@ -81,25 +82,6 @@ function normalizeEmail(email: string): string {
 
 function sha256(value: string): Buffer {
 	return createHash("sha256").update(value, "utf8").digest();
-}
-
-function sanitizeTextField(
-	value: string,
-	fieldName: string,
-	maxLength: number,
-): string {
-	const trimmed = value.trim();
-	if (trimmed.length === 0 || trimmed.length > maxLength) {
-		throw new ApiError(400, "invalid_request", `Invalid ${fieldName}`);
-	}
-	// Reject ASCII control characters.
-	for (let i = 0; i < trimmed.length; i++) {
-		const code = trimmed.charCodeAt(i);
-		if (code < 0x20 || code === 0x7f) {
-			throw new ApiError(400, "invalid_request", `Invalid ${fieldName}`);
-		}
-	}
-	return trimmed;
 }
 
 async function issueSession(

@@ -13,7 +13,8 @@
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
-		"migrate": "node dist/db/migrate.js"
+		"migrate": "node dist/db/migrate.js",
+		"make-admin": "node dist/cli/make-admin.js"
 	},
 	"dependencies": {
 		"@fastify/rate-limit": "11.3.1",

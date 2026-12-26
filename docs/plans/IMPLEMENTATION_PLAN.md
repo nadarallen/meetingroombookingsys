@@ -495,7 +495,7 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 - Behaviour: contract 6.1, plus the token check used by every other route.
 - Acceptance: `A-SERVER`.
 
-### [ ] M7-03 Users, rooms, amenities, settings, images
+### [x] M7-03 Users, rooms, amenities, settings, images
 - Behaviour: contract 6.2 and 6.3, and the `make-admin` command.
 - Acceptance: `A-SERVER`.
 

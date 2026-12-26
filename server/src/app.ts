@@ -5,6 +5,8 @@ import { Ajv } from "ajv";
 import addFormats from "ajv-formats";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Pool } from "pg";
+import { registerAmenityRoutes } from "./amenities/routes.js";
+import { AmenitiesService } from "./amenities/service.js";
 import { createAuthGuards } from "./auth/guard.js";
 import { registerAuthRoutes } from "./auth/routes.js";
 import { AuthService } from "./auth/service.js";
@@ -16,6 +18,12 @@ import {
 	loadMigrationFiles,
 } from "./db/migrate.js";
 import { errorBody, registerErrorHandler } from "./errors.js";
+import { registerRoomRoutes } from "./rooms/routes.js";
+import { RoomsService } from "./rooms/service.js";
+import { registerSettingsRoutes } from "./settings/routes.js";
+import { SettingsService } from "./settings/service.js";
+import { registerUserRoutes } from "./users/routes.js";
+import { UsersService } from "./users/service.js";
 
 export interface BuildAppOptions {
 	config: Config;
@@ -70,7 +78,9 @@ export async function buildApp(
 
 	app.addHook("onSend", async (request, reply) => {
 		reply.header("x-request-id", request.id);
-		reply.header("cache-control", "no-store");
+		if (!reply.hasHeader("cache-control")) {
+			reply.header("cache-control", "no-store");
+		}
 		reply.header("x-content-type-options", "nosniff");
 	});
 
@@ -78,6 +88,10 @@ export async function buildApp(
 
 	const guards = createAuthGuards(pool, config, clock);
 	const authService = new AuthService(pool, config, clock);
+	const usersService = new UsersService(pool, clock);
+	const amenitiesService = new AmenitiesService(pool, clock);
+	const roomsService = new RoomsService(pool, clock);
+	const settingsService = new SettingsService(pool, clock);
 
 	app.addHook("onRoute", (routeOptions) => {
 		if (!routeOptions.url.startsWith("/v1")) {
@@ -86,10 +100,10 @@ export async function buildApp(
 		if (routeOptions.config?.public === true) {
 			return;
 		}
-		const handlers = Array.isArray(routeOptions.preHandler)
-			? routeOptions.preHandler
-			: routeOptions.preHandler
-				? [routeOptions.preHandler]
+		const handlers = Array.isArray(routeOptions.preParsing)
+			? routeOptions.preParsing
+			: routeOptions.preParsing
+				? [routeOptions.preParsing]
 				: [];
 		const hasGuard = handlers.some(
 			(h) => h === guards.requireUser || h === guards.requireAdmin,
@@ -104,6 +118,10 @@ export async function buildApp(
 	await app.register(
 		async (v1) => {
 			await registerAuthRoutes(v1, authService, guards);
+			await registerUserRoutes(v1, usersService, guards);
+			await registerAmenityRoutes(v1, amenitiesService, guards);
+			await registerRoomRoutes(v1, roomsService, guards);
+			await registerSettingsRoutes(v1, settingsService, guards);
 		},
 		{ prefix: "/v1" },
 	);

@@ -72,7 +72,7 @@ export async function registerAuthRoutes(
 		"/auth/password",
 		{
 			config: { rateLimit: STRICT_RATE_LIMIT },
-			preHandler: [guards.requireUser],
+			preParsing: [guards.requireUser],
 			schema: { body: ChangePasswordBodySchema },
 		},
 		async (request) => {
@@ -104,7 +104,7 @@ export async function registerAuthRoutes(
 	app.get(
 		"/me",
 		{
-			preHandler: [guards.requireUser],
+			preParsing: [guards.requireUser],
 		},
 		async (request) => {
 			return serializeUser(request.user as UserRecord);
@@ -114,7 +114,7 @@ export async function registerAuthRoutes(
 	app.patch(
 		"/me",
 		{
-			preHandler: [guards.requireUser],
+			preParsing: [guards.requireUser],
 			schema: { body: PatchMeBodySchema },
 		},
 		async (request) => {

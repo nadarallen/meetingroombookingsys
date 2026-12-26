@@ -1,4 +1,4 @@
-import type { FastifyRequest, preHandlerHookHandler } from "fastify";
+import type { FastifyRequest, preParsingHookHandler } from "fastify";
 import type { Pool } from "pg";
 import type { Clock } from "../clock.js";
 import type { Config } from "../config.js";
@@ -18,8 +18,8 @@ declare module "fastify" {
 }
 
 export interface AuthGuards {
-	requireUser: preHandlerHookHandler;
-	requireAdmin: preHandlerHookHandler;
+	requireUser: preParsingHookHandler;
+	requireAdmin: preParsingHookHandler;
 }
 
 function extractBearerToken(request: FastifyRequest): string {
@@ -59,11 +59,11 @@ export function createAuthGuards(
 		return authUser;
 	}
 
-	const requireUser: preHandlerHookHandler = async (request) => {
+	const requireUser: preParsingHookHandler = async (request) => {
 		await authenticate(request);
 	};
 
-	const requireAdmin: preHandlerHookHandler = async (request) => {
+	const requireAdmin: preParsingHookHandler = async (request) => {
 		const user = await authenticate(request);
 		if (user.role !== "admin") {
 			throw new ApiError(403, "forbidden", "Admin access required");
