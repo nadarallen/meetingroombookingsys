@@ -47,6 +47,7 @@ export async function createTestHarness(): Promise<TestHarness> {
 		shutdownTimeoutMs: 5000,
 		rateLimitPerMinute: 1000,
 		migrateOnStart: false,
+		jobsEnabled: false,
 	};
 
 	const pool = createPool(config);

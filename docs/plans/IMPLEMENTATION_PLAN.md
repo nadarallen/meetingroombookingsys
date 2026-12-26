@@ -503,7 +503,7 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 - Behaviour: contract 6.4 without the job. Many simultaneous requests for one slot give exactly one booking.
 - Acceptance: `A-SERVER`.
 
-### [ ] M7-05 Booking job, container and CI
+### [x] M7-05 Booking job, container and CI
 - Behaviour: the once-a-minute job, Dockerfile, Compose file with several API copies behind a proxy, CI job, `server/README.md`.
 - Acceptance: `A-SERVER`, and the coordinator starts the Compose file.
 

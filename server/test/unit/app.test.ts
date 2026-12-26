@@ -17,6 +17,7 @@ const testConfig: Config = {
 	shutdownTimeoutMs: 5000,
 	rateLimitPerMinute: 100,
 	migrateOnStart: false,
+	jobsEnabled: false,
 };
 
 const dummyPool = {} as Pool;

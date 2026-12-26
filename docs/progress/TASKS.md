@@ -26,7 +26,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | done | M4-01..03 done; awaiting coordinator review |
 | M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | in progress | M5-01 user-assisted: pending U-7; M5-02, M5-03 done; awaiting final QA | — |
 | M6 | Three gaps and UI P1 (M6-00..06) | implementation | see the plan | review | M6-00..12 built and reviewed; push waits for Allen |
-| M7 | Own backend and app move (M7-01..08) | implementation | see the plan | in progress | `t3/mrbs-m7-api`, local only |
+| M7 | Own backend and app move (M7-01..08) | implementation | see the plan | in progress | `t3/mrbs-m7-api`, M7-01 to M7-05 built, review open |
 | M8 | UI revision | implementation | see the plan | todo | after M7 |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
 

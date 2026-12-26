@@ -21,6 +21,7 @@ export interface Config {
 	shutdownTimeoutMs: number;
 	rateLimitPerMinute: number;
 	migrateOnStart: boolean;
+	jobsEnabled: boolean;
 }
 
 function parseIntInRange(
@@ -111,6 +112,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		invalid.push("MIGRATE_ON_START");
 	}
 
+	const rawJobsEnabled = env.JOBS_ENABLED ?? "true";
+	let jobsEnabled = true;
+	if (rawJobsEnabled === "false") {
+		jobsEnabled = false;
+	} else if (rawJobsEnabled !== "true" && rawJobsEnabled !== "") {
+		invalid.push("JOBS_ENABLED");
+	}
+
 	if (invalid.length > 0) {
 		throw new Error(
 			`Invalid or missing environment configuration: ${invalid.join(", ")}`,
@@ -128,5 +137,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		shutdownTimeoutMs: shutdownTimeoutMs as number,
 		rateLimitPerMinute: rateLimitPerMinute as number,
 		migrateOnStart,
+		jobsEnabled,
 	};
 }

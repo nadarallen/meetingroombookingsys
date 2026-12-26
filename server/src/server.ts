@@ -3,6 +3,10 @@ import { systemClock } from "./clock.js";
 import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool } from "./db/pool.js";
+import {
+	type LifecycleJobHandle,
+	startBookingLifecycleJob,
+} from "./jobs/booking-lifecycle.js";
 
 async function main(): Promise<void> {
 	const config = loadConfig();
@@ -17,6 +21,11 @@ async function main(): Promise<void> {
 		pool,
 		clock: systemClock,
 	});
+
+	let lifecycleJob: LifecycleJobHandle | null = null;
+	if (config.jobsEnabled) {
+		lifecycleJob = startBookingLifecycleJob(pool, systemClock, app.log);
+	}
 
 	let shuttingDown = false;
 	const shutdown = async (signal: string): Promise<void> => {
@@ -34,6 +43,9 @@ async function main(): Promise<void> {
 
 		try {
 			await app.close();
+			if (lifecycleJob !== null) {
+				await lifecycleJob.stop();
+			}
 			await pool.end();
 			clearTimeout(timer);
 			process.exit(0);
