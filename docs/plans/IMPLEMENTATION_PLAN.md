@@ -486,7 +486,7 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime connection. Contract: `docs/API_CONTRACTS.md` section 6. Decision: ADR 0003. Local only: no deploy, no push, nothing on the live Firebase project. In M7 and M8, `server/` and the `lib/` files named by a task may change, and the Firebase packages are removed.
 `A-SERVER` = in `server/`: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (needs PostgreSQL 17 in `TEST_DATABASE_URL`), `npm run build`.
 
-### [ ] M7-01 Server base
+### [x] M7-01 Server base
 - Files (owned): `server/**`.
 - Behaviour: Fastify app factory, validated configuration, connection pool, SQL migration runner, the whole schema with the exclusion constraint, error format, request IDs, health checks, graceful stop, test harness on a real PostgreSQL.
 - Acceptance: `A-SERVER`.
