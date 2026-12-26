@@ -29,7 +29,7 @@ This project follows the global delegation-first workflow in `~/.claude/CLAUDE.m
 
 ## 3. Hard rules (never break these)
 - **Keep existing code and docs intact.** Change production files only when a task names them, and only in the way it describes. Test seams are additive only.
-- Read-only for this whole pass:
+- Read-only for M0 to M6 (in M7 and M8 a task may name them):
   - the root `ARCHITECTURE.md`, `FIXES_SUMMARY.md`, `RECENT_UPDATES.md`, `docs/dual_database.md`
   - `functions/**`, `meetingroombookingsys/**`, `ios/**`
   - `android/app/google-services.json`, `.firebaserc`, `firebase.json`
@@ -61,6 +61,8 @@ This project follows the global delegation-first workflow in `~/.claude/CLAUDE.m
   - `actions/upload-artifact`
   - `reactivecircus/android-emulator-runner` (manual job only)
 - Banned: state-management migrations (Riverpod, Bloc), any analytics or crash SDK, and `gitleaks-action` (it needs a licence for organisations; use `tool/secret_scan.sh`).
+
+- **M7 and M8 (Allen, 2026-12-26):** `server/` may use `fastify`, `@fastify/rate-limit`, `@fastify/type-provider-typebox`, `typebox`, `pg`, `jose`, and for development `typescript`, `vitest`, `@biomejs/biome`, `tsx`, `@types/node`, `@types/pg`, all pinned exactly. In the app, the Firebase packages and their mocks are removed and nothing is added.
 
 ## 5. Environment
 - Flutter 3.47.9 / Dart 3.13.7 at `~/Apps/flutter-3.47.9/bin`. Android SDK at `~/Android/Sdk`. There's no AVD yet; creating one with `avdmanager` is allowed.

@@ -481,6 +481,49 @@ Decisions: confirmation mode set by admins in Settings (auto-confirm plus check-
 - Behaviour: optional booking fields the app cannot read are ignored, so one bad booking neither stops the sync nor disappears; the move-sent-twice test now covers the fix.
 - Acceptance: `A-ALL` + `A-RULES`.
 
+# M7: Own backend and app move (added 2026-12-26)
+
+Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime connection. Contract: `docs/API_CONTRACTS.md` section 6. Decision: ADR 0003. Local only: no deploy, no push, nothing on the live Firebase project. In M7 and M8, `server/` and the `lib/` files named by a task may change, and the Firebase packages are removed.
+`A-SERVER` = in `server/`: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (needs PostgreSQL 17 in `TEST_DATABASE_URL`), `npm run build`.
+
+### [ ] M7-01 Server base
+- Files (owned): `server/**`.
+- Behaviour: Fastify app factory, validated configuration, connection pool, SQL migration runner, the whole schema with the exclusion constraint, error format, request IDs, health checks, graceful stop, test harness on a real PostgreSQL.
+- Acceptance: `A-SERVER`.
+
+### [ ] M7-02 Accounts
+- Behaviour: contract 6.1, plus the token check used by every other route.
+- Acceptance: `A-SERVER`.
+
+### [ ] M7-03 Users, rooms, amenities, settings, images
+- Behaviour: contract 6.2 and 6.3, and the `make-admin` command.
+- Acceptance: `A-SERVER`.
+
+### [ ] M7-04 Bookings
+- Behaviour: contract 6.4 without the job. Many simultaneous requests for one slot give exactly one booking.
+- Acceptance: `A-SERVER`.
+
+### [ ] M7-05 Booking job, container and CI
+- Behaviour: the once-a-minute job, Dockerfile, Compose file with several API copies behind a proxy, CI job, `server/README.md`.
+- Acceptance: `A-SERVER`, and the coordinator starts the Compose file.
+
+### [ ] M7-06 App: API client and sign-in
+- Behaviour: HTTP client with token refresh, account repository on the API, reset with an admin's code. Firebase Auth is no longer used.
+- Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
+
+### [ ] M7-07 App: data and sync
+- Behaviour: the sync manager uses the API instead of Firestore and keeps the outbox. Pull by request only: sign-in, resume, screen open, pull to refresh, after a change.
+- Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
+
+### [ ] M7-08 App: remove Firebase
+- Behaviour: photos through the API, notifications without FCM, no Firebase packages, Gradle plugin or rules job in CI; documents updated.
+- Acceptance: `A-ALL`.
+- **Exit gate M7:** independent review in `docs/progress/reviews/m7.md`, and the coordinator runs the app's API client against the real server. **STOP.**
+
+# M8: UI revision (added 2026-12-26)
+
+Tasks are written after the coordinator has looked at the current screens. Source: P2 and P3 of `docs/research/ui-ux-update.md`.
+
 ---
 
 ## Task dependency order and owner roles

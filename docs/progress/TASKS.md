@@ -8,7 +8,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 - **Review:** `docs/progress/reviews/m6.md` rejected `9924f1f`; client and rules fixes are committed.
 - **Slot integrity:** ADR 0002 accepted by Allen 2026-12-25; rules and client built, B2 and B3 closed pending review.
 - **Second review:** `docs/progress/reviews/m6-slot-integrity.md` and `m6-slot-integrity-security.md`; findings fixed in M6-10. Screen check: `m6-ui.md`, fixed in M6-11. Re-reviews approve; their last findings are fixed in M6-12.
-- **Next action:** PAUSED 2026-12-26. Allen does not plan to stay on Firebase. No more Firestore, rules or slot-lock work until Allen picks a backend. Built work is committed on this branch only (not pushed). If it is resumed: the "10 clients" rules test failed once in about 60 runs, cause unknown.
+- **Next action:** Allen lifted the pause on 2026-12-26: build an own backend (M7, ADR 0003, contract section 6), then revise the UI (M8), on `t3/mrbs-m7-api`. Firestore, rules and slot-document work has ended.
 - **User actions (still open):** U-1..U-6 per `docs/RELEASING.md` (U-6, the rules deploy, is on hold) and U-7 (demo account).
 - **Constraint:** Do not push, merge, or deploy without Allen's OK.
 
@@ -26,6 +26,8 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M4 | Signed release (M4-01..03) | implementation | android/app/build.gradle.kts (signing), .github/workflows/release.yml | done | M4-01..03 done; awaiting coordinator review |
 | M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | in progress | M5-01 user-assisted: pending U-7; M5-02, M5-03 done; awaiting final QA | — |
 | M6 | Three gaps and UI P1 (M6-00..06) | implementation | see the plan | review | M6-00..12 built and reviewed; push waits for Allen |
+| M7 | Own backend and app move (M7-01..08) | implementation | see the plan | in progress | `t3/mrbs-m7-api`, local only |
+| M8 | UI revision | implementation | see the plan | todo | after M7 |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
 
 Status values: todo · in progress · review · done · blocked · pending user approval
