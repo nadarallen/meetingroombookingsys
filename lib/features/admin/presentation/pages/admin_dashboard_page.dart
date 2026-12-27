@@ -1175,9 +1175,10 @@ class _BookingsTabState extends State<_BookingsTab> {
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            booking.title?.isNotEmpty == true
+                                            booking.title?.trim().isNotEmpty ==
+                                                    true
                                                 ? booking.title!
-                                                : 'Untitled Booking',
+                                                : 'Booked',
                                             style: Theme.of(context)
                                                 .textTheme
                                                 .titleMedium,

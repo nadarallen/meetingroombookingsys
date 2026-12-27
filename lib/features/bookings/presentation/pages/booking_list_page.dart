@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/booking.dart' as db;
+import '../../../../core/database/sync_refresh_mixin.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/app_error.dart';
@@ -60,8 +61,18 @@ class _BookingListView extends StatefulWidget {
   State<_BookingListView> createState() => _BookingListViewState();
 }
 
-class _BookingListViewState extends State<_BookingListView> {
+class _BookingListViewState extends State<_BookingListView>
+    with SyncRefreshMixin<_BookingListView> {
   Map<String, String> _roomNames = const {};
+
+  @override
+  Future<void> onSyncCompleted() async {
+    if (!mounted) return;
+    await Future.wait([
+      context.read<BookingViewModel>().load(silent: true),
+      _loadRoomNames(),
+    ]);
+  }
 
   @override
   void initState() {
@@ -83,7 +94,7 @@ class _BookingListViewState extends State<_BookingListView> {
   }
 
   Future<void> _refresh(BookingViewModel vm) async {
-    await Future.wait([vm.refresh(), _loadRoomNames()]);
+    await pullToRefresh();
   }
 
   Future<void> _goNew(BuildContext context, BookingViewModel vm) async {
@@ -120,14 +131,24 @@ class _BookingListViewState extends State<_BookingListView> {
     } else if (mine.isEmpty) {
       body = RefreshIndicator(
         onRefresh: () => _refresh(vm),
-        child: EmptyState(
-          icon: Icons.event_note_outlined,
-          title: 'No bookings yet.',
-          body: 'Book a room and it will show up here.',
-          action: ElevatedButton.icon(
-            onPressed: () => _goNew(context, vm),
-            icon: const Icon(Icons.add),
-            label: const Text('New booking'),
+        child: LayoutBuilder(
+          builder: (context, constraints) => ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              SizedBox(
+                height: constraints.maxHeight,
+                child: EmptyState(
+                  icon: Icons.event_note_outlined,
+                  title: 'No bookings yet.',
+                  body: 'Book a room and it will show up here.',
+                  action: ElevatedButton.icon(
+                    onPressed: () => _goNew(context, vm),
+                    icon: const Icon(Icons.add),
+                    label: const Text('New booking'),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -169,7 +190,20 @@ class _BookingListViewState extends State<_BookingListView> {
     return RefreshIndicator(
       onRefresh: () => _refresh(vm),
       child: bookings.isEmpty
-          ? EmptyState(icon: Icons.event_available, title: emptyTitle)
+          ? LayoutBuilder(
+              builder: (context, constraints) => ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  SizedBox(
+                    height: constraints.maxHeight,
+                    child: EmptyState(
+                      icon: Icons.event_available,
+                      title: emptyTitle,
+                    ),
+                  ),
+                ],
+              ),
+            )
           : ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
               // Room below the last row for the floating button.

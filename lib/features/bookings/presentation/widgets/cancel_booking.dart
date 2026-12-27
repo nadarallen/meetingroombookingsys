@@ -17,7 +17,7 @@ Future<bool> confirmAndCancelBooking(
       scrollable: true,
       title: const Text('Cancel booking?'),
       content: Text(
-        '${booking.title ?? 'This booking'} will be cancelled and the room '
+        '${(booking.title?.trim().isNotEmpty == true) ? booking.title! : 'Booked'} will be cancelled and the room '
         'freed for others.',
       ),
       actions: [

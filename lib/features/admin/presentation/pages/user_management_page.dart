@@ -27,6 +27,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
   String _selectedDepartment = 'All';
   String _selectedRole = 'All';
   bool _showInactiveOnly = false;
+  bool _creatingResetCode = false;
 
   @override
   void initState() {
@@ -378,6 +379,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
     if (confirmed != true || !mounted) return;
 
+    _creatingResetCode = true;
     try {
       final syncManager = context.read<DatabaseSyncManager>();
       await syncManager.updateUserRole(user.id, nextRole);
@@ -415,6 +417,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       return;
     }
 
+    _creatingResetCode = true;
     try {
       final syncManager = context.read<DatabaseSyncManager>();
       final nextActive = !user.isActive;
@@ -458,6 +461,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
   }
 
   Future<void> _createResetCode(AppUser user) async {
+    if (_creatingResetCode) return;
     final name = _displayName(user);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -481,6 +485,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
     if (confirmed != true || !mounted) return;
 
+    _creatingResetCode = true;
     try {
       final syncManager = context.read<DatabaseSyncManager>();
       final result = await syncManager.createPasswordResetCode(user.id);
@@ -531,6 +536,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
         );
       }
+    } finally {
+      _creatingResetCode = false;
     }
   }
 

@@ -37,11 +37,13 @@ class BookingViewModel extends ChangeNotifier {
   String? get error => _error;
   String? get infoMessage => _infoMessage;
 
-  Future<void> load({String? roomId}) async {
-    _loading = true;
-    _error = null;
+  Future<void> load({String? roomId, bool silent = false}) async {
     _activeRoomId = roomId;
-    notifyListeners();
+    if (!silent) {
+      _loading = true;
+      _error = null;
+      notifyListeners();
+    }
     try {
       final results = await _localDatabase.getBookings(roomId: roomId);
       _bookings

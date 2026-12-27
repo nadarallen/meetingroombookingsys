@@ -52,11 +52,13 @@ class RoomListViewModel extends ChangeNotifier {
   bool get creating => _creating;
   bool isDeleting(String id) => _deleting.contains(id);
 
-  Future<void> load() async {
+  Future<void> load({bool silent = false}) async {
     debugPrint('Loading rooms...');
-    _loading = true;
-    _error = null;
-    notifyListeners();
+    if (!silent) {
+      _loading = true;
+      _error = null;
+      notifyListeners();
+    }
     try {
       final results = await _localDatabase.getRooms();
       debugPrint('Loaded ${results.length} rooms from database');

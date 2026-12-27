@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/database/sync_refresh_mixin.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/app_error.dart';
@@ -44,8 +45,15 @@ class _RoomListView extends StatefulWidget {
   State<_RoomListView> createState() => _RoomListViewState();
 }
 
-class _RoomListViewState extends State<_RoomListView> {
+class _RoomListViewState extends State<_RoomListView>
+    with SyncRefreshMixin<_RoomListView> {
   late final TextEditingController _searchController;
+
+  @override
+  Future<void> onSyncCompleted() async {
+    if (!mounted) return;
+    await context.read<RoomListViewModel>().load(silent: true);
+  }
 
   @override
   void initState() {
@@ -165,17 +173,35 @@ class _RoomListViewState extends State<_RoomListView> {
           ),
           // Room List
           Expanded(
-            child: vm.rooms.isEmpty
-                ? _buildEmptyState(context, vm.searchQuery, isAdmin)
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                    itemCount: vm.rooms.length,
-                    itemBuilder: (context, index) {
-                      final room = vm.rooms[index];
-                      final deleting = vm.isDeleting(room.id);
-                      return _buildRoomCard(context, room, deleting, isAdmin);
-                    },
-                  ),
+            child: RefreshIndicator(
+              onRefresh: pullToRefresh,
+              child: vm.rooms.isEmpty
+                  ? LayoutBuilder(
+                      builder: (context, constraints) => ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          SizedBox(
+                            height: constraints.maxHeight,
+                            child: _buildEmptyState(
+                              context,
+                              vm.searchQuery,
+                              isAdmin,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                      itemCount: vm.rooms.length,
+                      itemBuilder: (context, index) {
+                        final room = vm.rooms[index];
+                        final deleting = vm.isDeleting(room.id);
+                        return _buildRoomCard(context, room, deleting, isAdmin);
+                      },
+                    ),
+            ),
           ),
         ],
       ),

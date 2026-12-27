@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/database/sync_refresh_mixin.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/app_error.dart';
@@ -26,7 +27,7 @@ class RoomMapPage extends StatelessWidget {
       create: (_) => RoomMapViewModel(
         localDatabase: context.read<LocalDatabase>(),
         syncManager: context.read<DatabaseSyncManager>(),
-      )..load(refreshRemote: true),
+      )..load(refreshRemote: false),
       child: const _RoomMapView(),
     );
   }
@@ -39,9 +40,16 @@ class _RoomMapView extends StatefulWidget {
   State<_RoomMapView> createState() => _RoomMapViewState();
 }
 
-class _RoomMapViewState extends State<_RoomMapView> {
+class _RoomMapViewState extends State<_RoomMapView>
+    with SyncRefreshMixin<_RoomMapView> {
   GoogleMapController? _mapController;
   Room? _selectedRoom;
+
+  @override
+  Future<void> onSyncCompleted() async {
+    if (!mounted) return;
+    await context.read<RoomMapViewModel>().load(refreshRemote: false);
+  }
 
   @override
   void dispose() {
@@ -74,15 +82,28 @@ class _RoomMapViewState extends State<_RoomMapView> {
     if (rooms.isEmpty) {
       return Scaffold(
         appBar: const _RoomMapAppBar(),
-        body: EmptyState(
-          icon: Icons.map_outlined,
-          title: 'No rooms with map coordinates yet.',
-          body:
-              'Add latitude and longitude when creating rooms to see them on the map.',
-          action: ElevatedButton.icon(
-            onPressed: vm.loading ? null : () => vm.load(refreshRemote: true),
-            icon: const Icon(Icons.refresh),
-            label: const Text('Refresh'),
+        body: RefreshIndicator(
+          onRefresh: pullToRefresh,
+          child: LayoutBuilder(
+            builder: (context, constraints) => ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                SizedBox(
+                  height: constraints.maxHeight,
+                  child: EmptyState(
+                    icon: Icons.map_outlined,
+                    title: 'No rooms with map coordinates yet.',
+                    body:
+                        'Add latitude and longitude when creating rooms to see them on the map.',
+                    action: ElevatedButton.icon(
+                      onPressed: vm.loading ? null : pullToRefresh,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Refresh'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );

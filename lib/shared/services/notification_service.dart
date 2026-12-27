@@ -1,8 +1,6 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/database/models/booking.dart';
@@ -35,13 +33,9 @@ class NotificationService {
     _fcmToken = await _messaging.getToken();
     debugPrint('FCM Token: $_fcmToken');
 
-    // Save token to Firestore if user is logged in
-    await _saveTokenToFirestore(_fcmToken);
-
     // Listen for token refresh
     _messaging.onTokenRefresh.listen((newToken) {
       _fcmToken = newToken;
-      _saveTokenToFirestore(newToken);
     });
 
     // Configure foreground notifications
@@ -52,27 +46,6 @@ class NotificationService {
 
     // Handle notification taps
     _setupNotificationTapHandling();
-  }
-
-  Future<void> _saveTokenToFirestore(String? token) async {
-    if (token == null) return;
-
-    try {
-      final auth = FirebaseAuth.instance;
-      final userId = auth.currentUser?.uid;
-
-      if (userId != null) {
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(userId)
-            .update({
-          'fcmToken': token,
-          'fcmTokenUpdatedAt': FieldValue.serverTimestamp(),
-        });
-      }
-    } catch (e) {
-      debugPrint('Error saving FCM token: $e');
-    }
   }
 
   void _handleForegroundMessage(RemoteMessage message) {

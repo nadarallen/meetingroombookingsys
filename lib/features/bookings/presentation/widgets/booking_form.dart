@@ -24,18 +24,27 @@ typedef BookingSubmit = Future<void> Function(
   DateTime now,
   AppSettings settings,
 ) {
-  final localNow = now.toLocal();
-  final rounded = roundUpToQuarter(localNow);
-  final todayOpen = DateTime(
-    localNow.year,
-    localNow.month,
-    localNow.day,
+  final siteOffset = Duration(minutes: settings.siteUtcOffsetMinutes);
+  DateTime toSiteWall(DateTime dt) => dt.toUtc().add(siteOffset);
+  DateTime fromSiteWall(int year, int month, int day, int hour,
+          [int min = 0]) =>
+      DateTime.utc(year, month, day, hour, min).subtract(siteOffset).toLocal();
+
+  final siteNow = toSiteWall(now);
+  final roundedSite = roundUpToQuarter(
+    DateTime(
+        siteNow.year, siteNow.month, siteNow.day, siteNow.hour, siteNow.minute),
+  );
+  final todayOpen = fromSiteWall(
+    siteNow.year,
+    siteNow.month,
+    siteNow.day,
     settings.businessStartHour,
   );
-  final todayClose = DateTime(
-    localNow.year,
-    localNow.month,
-    localNow.day,
+  final todayClose = fromSiteWall(
+    siteNow.year,
+    siteNow.month,
+    siteNow.day,
     settings.businessEndHour,
   );
   final businessMinutes = todayClose.difference(todayOpen).inMinutes;
@@ -46,17 +55,24 @@ typedef BookingSubmit = Future<void> Function(
   ].reduce((a, b) => a < b ? a : b);
   final duration = Duration(minutes: defaultMinutes);
 
+  final rounded = fromSiteWall(
+    roundedSite.year,
+    roundedSite.month,
+    roundedSite.day,
+    roundedSite.hour,
+    roundedSite.minute,
+  );
   final candidateEnd = rounded.add(duration);
-  final roundedDayOpen = DateTime(
-    rounded.year,
-    rounded.month,
-    rounded.day,
+  final roundedDayOpen = fromSiteWall(
+    roundedSite.year,
+    roundedSite.month,
+    roundedSite.day,
     settings.businessStartHour,
   );
-  final roundedDayClose = DateTime(
-    rounded.year,
-    rounded.month,
-    rounded.day,
+  final roundedDayClose = fromSiteWall(
+    roundedSite.year,
+    roundedSite.month,
+    roundedSite.day,
     settings.businessEndHour,
   );
 
@@ -69,10 +85,10 @@ typedef BookingSubmit = Future<void> Function(
     return (start: todayOpen, end: todayOpen.add(duration));
   }
 
-  final nextOpen = DateTime(
-    localNow.year,
-    localNow.month,
-    localNow.day + 1,
+  final nextOpen = fromSiteWall(
+    siteNow.year,
+    siteNow.month,
+    siteNow.day + 1,
     settings.businessStartHour,
   );
   return (start: nextOpen, end: nextOpen.add(duration));
