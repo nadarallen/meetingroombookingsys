@@ -62,7 +62,19 @@ class FakeApi {
         return _json(200, settings);
       }
       if (method == 'PUT' && stripped == '/settings') {
-        settings = _decode(request);
+        final body = _decode(request);
+        final err = _rejectUnknownFields(body, const {
+          'businessStartHour',
+          'businessEndHour',
+          'maxBookingMinutes',
+          'bookingHorizonDays',
+          'confirmationMode',
+          'checkInWindowMinutes',
+          'reminderMinutesBefore',
+          'siteUtcOffsetMinutes',
+        });
+        if (err != null) return err;
+        settings = body;
         return _json(200, settings);
       }
 
@@ -72,6 +84,18 @@ class FakeApi {
       if (method == 'PUT' && stripped.startsWith('/rooms/')) {
         final id = stripped.substring('/rooms/'.length);
         final body = _decode(request);
+        final err = _rejectUnknownFields(body, const {
+          'name',
+          'capacity',
+          'location',
+          'description',
+          'imageUrl',
+          'amenityIds',
+          'latitude',
+          'longitude',
+          'isActive',
+        });
+        if (err != null) return err;
         final saved = {...body, 'id': id, 'updatedAt': _nowIso()};
         rooms[id] = saved;
         return _json(200, saved);
@@ -88,6 +112,12 @@ class FakeApi {
       if (method == 'PUT' && stripped.startsWith('/amenities/')) {
         final id = stripped.substring('/amenities/'.length);
         final body = _decode(request);
+        final err = _rejectUnknownFields(body, const {
+          'name',
+          'description',
+          'icon',
+        });
+        if (err != null) return err;
         final saved = {...body, 'id': id, 'updatedAt': _nowIso()};
         amenities[id] = saved;
         return _json(200, saved);
@@ -107,6 +137,8 @@ class FakeApi {
       if (method == 'PATCH' && stripped.startsWith('/users/')) {
         final id = stripped.substring('/users/'.length);
         final body = _decode(request);
+        final err = _rejectUnknownFields(body, const {'role', 'isActive'});
+        if (err != null) return err;
         final existing = users[id] ?? {'id': id};
         final updated = {...existing, ...body, 'updatedAt': _nowIso()};
         users[id] = updated;
@@ -142,6 +174,14 @@ class FakeApi {
       if (method == 'PUT' && stripped.startsWith('/bookings/')) {
         final id = stripped.substring('/bookings/'.length);
         final body = _decode(request);
+        final err = _rejectUnknownFields(body, const {
+          'roomId',
+          'startTime',
+          'endTime',
+          'title',
+          'notes',
+        });
+        if (err != null) return err;
         final existing = bookings[id];
         if (existing != null) {
           if (existing['userId'] == currentUserId &&
@@ -199,6 +239,14 @@ class FakeApi {
           );
         }
         final body = _decode(request);
+        final err = _rejectUnknownFields(body, const {
+          'roomId',
+          'startTime',
+          'endTime',
+          'title',
+          'notes',
+        });
+        if (err != null) return err;
         final roomId =
             (body['roomId'] as String?) ?? existing['roomId'] as String;
         final start = DateTime.parse(
@@ -290,6 +338,18 @@ class FakeApi {
         : <Map<String, dynamic>>[];
     final nextCursor = end < all.length ? '$end' : null;
     return _json(200, {'items': items, 'nextCursor': nextCursor});
+  }
+
+  http.Response? _rejectUnknownFields(
+    Map<String, dynamic> body,
+    Set<String> allowed,
+  ) {
+    for (final key in body.keys) {
+      if (!allowed.contains(key)) {
+        return _error(400, 'invalid_request', 'Unknown field: $key');
+      }
+    }
+    return null;
   }
 
   Map<String, dynamic> _decode(http.Request request) {

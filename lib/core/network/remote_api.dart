@@ -19,15 +19,34 @@ class PasswordResetCode {
 
 /// Typed HTTP client for the MRBS `/v1` API.
 class RemoteApi {
-  RemoteApi(this._client);
+  RemoteApi(this._client, {int pageLimit = _defaultPageLimit})
+      : _pageLimit = pageLimit;
 
   final ApiClient _client;
+  final int _pageLimit;
 
   static const int _defaultPageLimit = 100;
 
   String? resolveImageUrl(String? url) {
     if (url == null || url.isEmpty) return url;
     return _client.resolveUrl(url);
+  }
+
+  String? _toServerImageUrl(String? url) {
+    if (url == null || url.isEmpty) return url;
+    if (url.startsWith('/v1/images/')) return url;
+    final parsed = Uri.tryParse(url);
+    final base = Uri.tryParse(_client.baseUrl);
+    if (parsed != null &&
+        base != null &&
+        parsed.hasScheme &&
+        parsed.scheme == base.scheme &&
+        parsed.host == base.host &&
+        parsed.port == base.port &&
+        parsed.path.startsWith('/v1/images/')) {
+      return parsed.path;
+    }
+    return url;
   }
 
   Future<AppSettings> fetchSettings() async {
@@ -38,14 +57,23 @@ class RemoteApi {
   Future<AppSettings> updateSettings(AppSettings settings) async {
     final data = await _client.put(
       '/settings',
-      body: settings.toCloudMap(),
+      body: {
+        'businessStartHour': settings.businessStartHour,
+        'businessEndHour': settings.businessEndHour,
+        'maxBookingMinutes': settings.maxBookingMinutes,
+        'bookingHorizonDays': settings.bookingHorizonDays,
+        'confirmationMode': settings.confirmationMode.value,
+        'checkInWindowMinutes': settings.checkInWindowMinutes,
+        'reminderMinutesBefore': settings.reminderMinutesBefore,
+        'siteUtcOffsetMinutes': settings.siteUtcOffsetMinutes,
+      },
     );
     return AppSettings.fromCloudMap(data);
   }
 
   Future<List<Room>> fetchRooms() {
     return _fetchAllPages(
-      '/rooms?limit=$_defaultPageLimit',
+      '/rooms?limit=$_pageLimit',
       (item) {
         final room = Room.fromCloudMap(item['id'] as String, item);
         final resolved = resolveImageUrl(room.imageUrl);
@@ -57,9 +85,17 @@ class RemoteApi {
   }
 
   Future<Room> upsertRoom(Room room) async {
-    final body = room.toCloudMap()
-      ..remove('updatedAt')
-      ..remove('id');
+    final body = <String, dynamic>{
+      'name': room.name,
+      'capacity': room.capacity,
+      'location': room.location,
+      'description': room.description,
+      'imageUrl': _toServerImageUrl(room.imageUrl),
+      'amenityIds': room.amenityIds,
+      'latitude': room.latitude,
+      'longitude': room.longitude,
+      'isActive': room.isActive,
+    };
     final data = await _client.put('/rooms/${room.id}', body: body);
     final map = data ?? const <String, dynamic>{};
     final saved = Room.fromCloudMap(
@@ -78,15 +114,17 @@ class RemoteApi {
 
   Future<List<Amenity>> fetchAmenities() {
     return _fetchAllPages(
-      '/amenities?limit=$_defaultPageLimit',
+      '/amenities?limit=$_pageLimit',
       (item) => Amenity.fromCloudMap(item['id'] as String, item),
     );
   }
 
   Future<Amenity> upsertAmenity(Amenity amenity) async {
-    final body = amenity.toCloudMap()
-      ..remove('updatedAt')
-      ..remove('id');
+    final body = <String, dynamic>{
+      'name': amenity.name,
+      'description': amenity.description,
+      'icon': amenity.icon,
+    };
     final data = await _client.put('/amenities/${amenity.id}', body: body);
     final map = data ?? const <String, dynamic>{};
     return Amenity.fromCloudMap(
@@ -104,7 +142,7 @@ class RemoteApi {
         ? '&query=${Uri.encodeQueryComponent(query)}'
         : '';
     return _fetchAllPages(
-      '/users?limit=$_defaultPageLimit$q',
+      '/users?limit=$_pageLimit$q',
       (item) => AppUser.fromCloudMap(item['id'] as String, item),
     );
   }
@@ -151,7 +189,7 @@ class RemoteApi {
     final params = <String>[
       'from=${Uri.encodeQueryComponent(from.toUtc().toIso8601String())}',
       'to=${Uri.encodeQueryComponent(to.toUtc().toIso8601String())}',
-      'limit=$_defaultPageLimit',
+      'limit=$_pageLimit',
       if (roomId != null && roomId.isNotEmpty)
         'roomId=${Uri.encodeQueryComponent(roomId)}',
       if (status != null && status.isNotEmpty)
@@ -165,7 +203,7 @@ class RemoteApi {
 
   Future<List<Booking>> fetchMyBookings() {
     return _fetchAllPages(
-      '/bookings?mine=true&limit=$_defaultPageLimit',
+      '/bookings?mine=true&limit=$_pageLimit',
       (item) => Booking.fromCloudMap(item['id'] as String, item),
     );
   }

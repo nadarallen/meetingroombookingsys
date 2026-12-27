@@ -916,6 +916,7 @@ class _EditRoomDialogState extends State<_EditRoomDialog> {
 
 class _AddRoomDialogState extends State<_AddRoomDialog> {
   final _formKey = GlobalKey<FormState>();
+  String? _pendingRoomId;
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _capacityController = TextEditingController();
   final TextEditingController _locationController = TextEditingController();
@@ -1307,6 +1308,7 @@ class _AddRoomDialogState extends State<_AddRoomDialog> {
         'Calling createRoom with: name=${_nameController.text}, capacity=${_capacityController.text}, location=${_locationController.text}, latitude=$latitude, longitude=$longitude, imageUrl=${_imageUrlController.text}, imageFileName=$_imageFileName');
 
     final error = await widget.vm.createRoom(
+      roomId: _pendingRoomId,
       name: _nameController.text,
       capacity: int.parse(_capacityController.text.trim()),
       location: _locationController.text,
@@ -1320,6 +1322,7 @@ class _AddRoomDialogState extends State<_AddRoomDialog> {
       imageBytes: _imageBytes,
       imageFileName: _imageFileName,
     );
+    _pendingRoomId = error == null ? null : widget.vm.lastCreatedRoomId;
 
     debugPrint('createRoom result: error=$error');
 

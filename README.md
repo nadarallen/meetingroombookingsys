@@ -6,6 +6,7 @@
 
 A Flutter app for finding and booking meeting rooms, backed by a Fastify/PostgreSQL HTTP API (`server/`) with a local SQLite cache and outbox.
 It is a portfolio and learning project: read [Limitations](#limitations) before relying on it.
+Run live API contract tests with `MRBS_LIVE_URL=http://127.0.0.1:3000 flutter test test_live/api_contract_test.dart`.
 
 ## Architecture (current)
 

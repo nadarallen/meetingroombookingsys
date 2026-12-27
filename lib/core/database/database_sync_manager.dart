@@ -66,16 +66,21 @@ class DatabaseSyncManager {
   }
 
   DateTime _nextUpdatedAt(DateTime? currentUpdatedAt, {DateTime? now}) {
-    final clockNow = now ?? _clock();
+    final raw = now ?? _clock();
+    final clockNow = DateTime.fromMillisecondsSinceEpoch(
+      raw.millisecondsSinceEpoch,
+    );
     if (currentUpdatedAt != null && !clockNow.isAfter(currentUpdatedAt)) {
-      return currentUpdatedAt.add(const Duration(milliseconds: 1));
+      return DateTime.fromMillisecondsSinceEpoch(
+        currentUpdatedAt.millisecondsSinceEpoch + 1,
+      );
     }
     return clockNow;
   }
 
   Future<void> syncFromCloud() async {
     final session = _sessionId;
-    final existingAtStart = await localDatabase.getBookings();
+    final existingAtStart = await localDatabase.getAllBookingsForSync();
     if (_disposed || session != _sessionId) return;
     final syncedIdsAtStart = existingAtStart
         .where((b) => b.syncStatus == SyncStatus.synced)
@@ -192,7 +197,7 @@ class DatabaseSyncManager {
     required Map<String, DateTime> updatedAtStart,
   }) async {
     if (_disposed || session != _sessionId) return;
-    final existing = await localDatabase.getBookings();
+    final existing = await localDatabase.getAllBookingsForSync();
     if (_disposed || session != _sessionId) return;
     final localById = {for (final b in existing) b.id: b};
     final remoteIds = <String>{};

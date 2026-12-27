@@ -515,6 +515,13 @@ class LocalDatabase {
     return result.map(Booking.fromLocalMap).toList();
   }
 
+  /// Returns every booking row including queued deletes, for sync reconciliation.
+  Future<List<Booking>> getAllBookingsForSync() async {
+    final db = await database;
+    final result = await db.query(_bookingsTable, orderBy: 'start_time ASC');
+    return result.map(Booking.fromLocalMap).toList();
+  }
+
   Future<void> deleteBooking(String id) async {
     final db = await database;
     await db.delete(_bookingsTable, where: 'id = ?', whereArgs: [id]);

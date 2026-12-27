@@ -31,3 +31,10 @@
 ## Unverified
 - `git log` / `git diff` since `d6b953e`: blocked in sandbox because `.git` points outside the worktree.
 - Live end-to-end requests against the running Node/PostgreSQL server and Android release APK build (`flutter build apk --release`).
+
+## Fixed after the review
+- **A (Amenities / explicit request bodies):** `RemoteApi` now builds request bodies for rooms, amenities, settings, and users from explicit schema-allowed fields; `FakeApi` rejects unknown fields with `400 invalid_request`.
+- **B (Queued deletes on pull):** `DatabaseSyncManager` reads all local bookings including `pending_delete` via `LocalDatabase.getAllBookingsForSync()` during `syncFromCloud` and `_mergeRemoteBookings` so a pull cannot resurrect a queued delete.
+- **C (Room editing):** `RoomListViewModel.updateRoom` starts from the stored room, preserving `amenityIds` and `isActive` while allowing `description`, `imageUrl`, `latitude`, and `longitude` to be cleared.
+- **D (Photo URLs):** `RemoteApi.upsertRoom` converts API-hosted `/v1/images/...` URLs back to `/v1/images/...` while keeping external `https://` URLs, and `createRoom`/`updateRoom` only update the local row after `PUT /rooms/{id}/image`.
+- **E (Photo upload retry & sniffing):** `createRoom` reuses the created room ID on retry after a failed photo upload, `StorageService` detects JPEG/PNG/WebP by magic bytes (converting other formats to JPEG), and whole-room `debugPrint` calls were removed.

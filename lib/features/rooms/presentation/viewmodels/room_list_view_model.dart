@@ -85,6 +85,7 @@ class RoomListViewModel extends ChangeNotifier {
   }
 
   Future<String?> createRoom({
+    String? roomId,
     required String name,
     required int capacity,
     required String location,
@@ -97,19 +98,17 @@ class RoomListViewModel extends ChangeNotifier {
   }) async {
     if (_creating) return 'Please wait for the current operation to finish.';
 
-    debugPrint(
-        'Creating room: name=$name, capacity=$capacity, location=$location, imageUrl=$imageUrl, latitude=$latitude, longitude=$longitude, hasImageBytes=${imageBytes != null}');
-
     _creating = true;
     notifyListeners();
     try {
-      final roomId = _generateRoomId();
+      final effectiveRoomId = roomId ?? _generateRoomId();
+      _lastCreatedRoomId = effectiveRoomId;
       final trimmedUrl = (imageUrl != null && imageUrl.trim().isNotEmpty)
           ? imageUrl.trim()
           : null;
 
       final room = Room(
-        id: roomId,
+        id: effectiveRoomId,
         name: name.trim(),
         capacity: capacity,
         location: location.trim(),
@@ -119,30 +118,18 @@ class RoomListViewModel extends ChangeNotifier {
         longitude: longitude,
       );
 
-      debugPrint('Room object created: ${room.toString()}');
-
       await _syncManager.upsertRoom(room);
-      debugPrint('Room saved to database');
 
       if (imageBytes != null && imageBytes.isNotEmpty) {
         try {
           final uploadedUrl = await _storageService.uploadRoomImage(
-            roomId: roomId,
+            roomId: effectiveRoomId,
             bytes: imageBytes,
-            fileName: imageFileName ?? '$roomId.jpg',
+            fileName: imageFileName ?? '$effectiveRoomId.jpg',
           );
-          await _syncManager.upsertRoom(
-            Room(
-              id: room.id,
-              name: room.name,
-              capacity: room.capacity,
-              location: room.location,
-              description: room.description,
-              imageUrl: uploadedUrl,
-              latitude: room.latitude,
-              longitude: room.longitude,
-            ),
-          );
+          final resolvedUrl =
+              _syncManager.remoteApi.resolveImageUrl(uploadedUrl);
+          await _localDatabase.upsertRoom(room.copyWith(imageUrl: resolvedUrl));
         } catch (e) {
           debugPrint('Error uploading room image: $e');
           await load();
@@ -150,9 +137,9 @@ class RoomListViewModel extends ChangeNotifier {
         }
       }
 
+      _lastCreatedRoomId = null;
       // Reload rooms from database to ensure consistency
       await load();
-      debugPrint('Rooms reloaded, count: ${_rooms.length}');
       return null;
     } catch (e) {
       // TODO: Replace with proper logging in production
@@ -163,6 +150,9 @@ class RoomListViewModel extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  String? _lastCreatedRoomId;
+  String? get lastCreatedRoomId => _lastCreatedRoomId;
 
   String _generateRoomId() {
     final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
@@ -191,6 +181,7 @@ class RoomListViewModel extends ChangeNotifier {
     _creating = true;
     notifyListeners();
     try {
+      final existing = await _localDatabase.getRoomById(roomId);
       final trimmedUrl = (imageUrl != null && imageUrl.trim().isNotEmpty)
           ? imageUrl.trim()
           : null;
@@ -202,16 +193,14 @@ class RoomListViewModel extends ChangeNotifier {
         location: location,
         description: description,
         imageUrl: trimmedUrl,
+        amenityIds: existing?.amenityIds ?? const [],
         latitude: latitude,
         longitude: longitude,
-        isActive: true,
+        isActive: existing?.isActive ?? true,
         updatedAt: DateTime.now(),
       );
 
-      debugPrint('Room object created: ${room.toString()}');
-
       await _syncManager.upsertRoom(room);
-      debugPrint('Room updated in database');
 
       if (imageBytes != null && imageBytes.isNotEmpty) {
         try {
@@ -220,20 +209,9 @@ class RoomListViewModel extends ChangeNotifier {
             bytes: imageBytes,
             fileName: imageFileName ?? '$roomId.jpg',
           );
-          await _syncManager.upsertRoom(
-            Room(
-              id: room.id,
-              name: room.name,
-              capacity: room.capacity,
-              location: room.location,
-              description: room.description,
-              imageUrl: uploadedUrl,
-              latitude: room.latitude,
-              longitude: room.longitude,
-              isActive: true,
-              updatedAt: DateTime.now(),
-            ),
-          );
+          final resolvedUrl =
+              _syncManager.remoteApi.resolveImageUrl(uploadedUrl);
+          await _localDatabase.upsertRoom(room.copyWith(imageUrl: resolvedUrl));
         } catch (e) {
           debugPrint('Error uploading room image: $e');
           await load();
@@ -243,7 +221,6 @@ class RoomListViewModel extends ChangeNotifier {
 
       // Reload rooms from database to ensure consistency
       await load();
-      debugPrint('Rooms reloaded, count: ${_rooms.length}');
       return null;
     } catch (e) {
       debugPrint('Error updating room: $e');
