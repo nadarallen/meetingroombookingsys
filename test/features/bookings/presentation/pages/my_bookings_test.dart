@@ -73,7 +73,7 @@ void main() {
     expect(find.text(longTitle), findsOneWidget);
     expect(find.text('Huddle'), findsOneWidget);
     expect(find.text('9:00 AM - 10:00 AM'), findsOneWidget);
-    expect(find.text('Confirmed'), findsOneWidget);
+    expect(find.text('Confirmed'), findsNothing);
     expect(find.text('Someone else'), findsNothing);
     expect(find.text('Old review'), findsNothing);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));

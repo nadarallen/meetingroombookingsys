@@ -31,11 +31,13 @@ class BookingViewModel extends ChangeNotifier {
   String? _error;
   String? _infoMessage;
   String? _activeRoomId;
+  bool _lastErrorWasConflict = false;
 
   List<db.Booking> get bookings => List.unmodifiable(_bookings);
   bool get loading => _loading;
   String? get error => _error;
   String? get infoMessage => _infoMessage;
+  bool get lastErrorWasConflict => _lastErrorWasConflict;
 
   Future<void> load({String? roomId, bool silent = false}) async {
     _activeRoomId = roomId;
@@ -95,6 +97,7 @@ class BookingViewModel extends ChangeNotifier {
 
     try {
       _error = null;
+      _lastErrorWasConflict = false;
       await _syncManager.createBooking(booking);
       final saved = await _localDatabase.getBookingById(booking.id);
       if (saved != null && saved.syncStatus == db.SyncStatus.pendingUp) {
@@ -110,6 +113,7 @@ class BookingViewModel extends ChangeNotifier {
       return false;
     } on BookingConflictException catch (e) {
       _error = e.message;
+      _lastErrorWasConflict = true;
       notifyListeners();
       return false;
     } on ApiException catch (e) {

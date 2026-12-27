@@ -115,10 +115,18 @@ class AppRouter {
                     builder: (context, state) {
                       final extra = state.extra;
                       final roomId = state.uri.queryParameters['roomId'];
+                      final startParam = state.uri.queryParameters['start'];
+                      final initialStart =
+                          startParam == null || startParam.isEmpty
+                              ? null
+                              : DateTime.tryParse(startParam);
                       if (extra is BookingViewModel) {
                         return ChangeNotifierProvider<BookingViewModel>.value(
                           value: extra,
-                          child: NewBookingPage(initialRoomId: roomId),
+                          child: NewBookingPage(
+                            initialRoomId: roomId,
+                            initialStart: initialStart,
+                          ),
                         );
                       }
                       return ChangeNotifierProvider<BookingViewModel>(
@@ -128,7 +136,10 @@ class AppRouter {
                           currentUserId: () =>
                               context.read<AuthViewModel>().user?.uid,
                         )..load(),
-                        child: NewBookingPage(initialRoomId: roomId),
+                        child: NewBookingPage(
+                          initialRoomId: roomId,
+                          initialStart: initialStart,
+                        ),
                       );
                     },
                   ),

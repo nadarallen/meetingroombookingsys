@@ -9,6 +9,8 @@ import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/database/models/room.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../shared/widgets/day_bar.dart';
+import '../../../../shared/widgets/day_bar_geometry.dart';
 
 typedef BookingSubmit = Future<void> Function(
   Room room,
@@ -104,13 +106,15 @@ class BookingForm extends StatefulWidget {
     required this.onSubmit,
     this.booking,
     this.initialRoomId,
+    this.initialStart,
+    this.conflictCount = 0,
     this.readOnly = false,
     this.header,
     this.footer,
     this.clock = DateTime.now,
   });
 
-  static const presets = [30, 60, 90];
+  static const presets = [30, 60, 90, 120];
 
   final List<Room> rooms;
   final String submitLabel;
@@ -120,6 +124,8 @@ class BookingForm extends StatefulWidget {
   /// The booking being edited, or null for a new one.
   final db.Booking? booking;
   final String? initialRoomId;
+  final DateTime? initialStart;
+  final int conflictCount;
   final bool readOnly;
   final Widget? header;
   final Widget? footer;
@@ -142,10 +148,15 @@ class _BookingFormState extends State<BookingForm> {
   late DateTime _start;
   late DateTime _end;
   bool _saving = false;
+  late bool _showNotes = widget.booking?.notes?.isNotEmpty == true;
 
-  /// Null while unknown.
+  List<db.Booking> _dayBookings = const [];
   bool? _available;
   int _availabilityRequest = 0;
+
+  bool _showConflictHelp = false;
+  DateTime? _conflictNextFree;
+  Room? _conflictAltRoom;
 
   @override
   void initState() {
@@ -155,17 +166,35 @@ class _BookingFormState extends State<BookingForm> {
     for (final room in widget.rooms) {
       if (room.id == wanted) _room = room;
     }
+    final settings = _readSettings(context);
     if (booking == null) {
       _room ??= widget.rooms.firstOrNull;
-      final defaults =
-          defaultBookingWindow(widget.clock(), _readSettings(context));
-      _start = defaults.start;
-      _end = defaults.end;
+      if (widget.initialStart != null) {
+        final s = roundUpToQuarter(widget.initialStart!);
+        final defaultMinutes = [
+          60,
+          settings.maxBookingMinutes,
+        ].reduce((a, b) => a < b ? a : b);
+        _start = s;
+        _end = s.add(Duration(minutes: defaultMinutes));
+      } else {
+        final defaults = defaultBookingWindow(widget.clock(), settings);
+        _start = defaults.start;
+        _end = defaults.end;
+      }
     } else {
       _start = booking.startTime;
       _end = booking.endTime;
     }
-    _checkAvailability();
+    _loadDayAndAvailability();
+  }
+
+  @override
+  void didUpdateWidget(covariant BookingForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.conflictCount != oldWidget.conflictCount) {
+      _handleServerConflict();
+    }
   }
 
   @override
@@ -182,6 +211,21 @@ class _BookingFormState extends State<BookingForm> {
     return context.read<DatabaseSyncManager?>()?.appSettings ??
         AppSettings.defaults();
   }
+
+  DateTime _toSiteWall(DateTime dt, AppSettings settings) =>
+      dt.toUtc().add(Duration(minutes: settings.siteUtcOffsetMinutes));
+
+  DateTime _fromSiteWall(
+    int year,
+    int month,
+    int day,
+    int hour,
+    int minute,
+    AppSettings settings,
+  ) =>
+      DateTime.utc(year, month, day, hour, minute)
+          .subtract(Duration(minutes: settings.siteUtcOffsetMinutes))
+          .toLocal();
 
   String? _validationError(AppSettings settings) {
     if (widget.readOnly) return null;
@@ -200,96 +244,221 @@ class _BookingFormState extends State<BookingForm> {
     );
   }
 
-  Future<void> _checkAvailability() async {
+  Future<void> _loadDayAndAvailability() async {
     final request = ++_availabilityRequest;
     final room = _room;
     _available = null;
-    if (widget.readOnly || room == null || !_end.isAfter(_start)) return;
+    if (room == null || !_end.isAfter(_start)) return;
     try {
-      final conflict = await context.read<LocalDatabase>().hasBookingConflict(
-            db.Booking(
-              id: widget.booking?.id ?? '',
-              roomId: room.id,
-              userId: '',
-              startTime: _start,
-              endTime: _end,
-            ),
-          );
+      final dbClient = context.read<LocalDatabase>();
+      final allForRoom = await dbClient.getBookings(roomId: room.id);
+      final settings = _readSettings(context);
+      final siteStart = _toSiteWall(_start, settings);
+      final dayOpen = _fromSiteWall(
+        siteStart.year,
+        siteStart.month,
+        siteStart.day,
+        0,
+        0,
+        settings,
+      );
+      final dayClose = dayOpen.add(const Duration(days: 1));
+      final dayList = allForRoom
+          .where((b) =>
+              b.id != widget.booking?.id &&
+              b.status != db.BookingStatus.cancelled &&
+              b.endTime.isAfter(dayOpen) &&
+              b.startTime.isBefore(dayClose))
+          .toList()
+        ..sort((a, b) => a.startTime.compareTo(b.startTime));
+
+      final conflict = dayList.any(
+        (b) => b.startTime.isBefore(_end) && b.endTime.isAfter(_start),
+      );
       if (mounted && request == _availabilityRequest) {
-        setState(() => _available = !conflict);
+        setState(() {
+          _dayBookings = dayList;
+          _available = !conflict;
+        });
       }
     } catch (_) {
       // Availability stays unknown; saving still checks for conflicts.
     }
   }
 
+  Future<void> _handleServerConflict() async {
+    await _loadDayAndAvailability();
+    if (!mounted) return;
+    final room = _room;
+    final settings = _readSettings(context);
+    final duration = _end.difference(_start);
+    final nextFree = _findNextFreeSlot(duration, settings);
+
+    Room? altRoom;
+    if (room != null) {
+      try {
+        final dbClient = context.read<LocalDatabase>();
+        for (final candidate in widget.rooms) {
+          if (candidate.id == room.id || candidate.capacity < room.capacity) {
+            continue;
+          }
+          final conflict = await dbClient.hasBookingConflict(
+            db.Booking(
+              id: widget.booking?.id ?? '',
+              roomId: candidate.id,
+              userId: '',
+              startTime: _start,
+              endTime: _end,
+            ),
+          );
+          if (!conflict) {
+            altRoom = candidate;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() {
+        _showConflictHelp = true;
+        _conflictNextFree = nextFree;
+        _conflictAltRoom = altRoom;
+      });
+    }
+  }
+
   void _update(VoidCallback change) {
     setState(() {
+      _showConflictHelp = false;
       change();
-      _checkAvailability();
     });
+    _loadDayAndAvailability();
   }
 
-  Future<DateTime?> _pickDateTime(DateTime initial) async {
-    final today = DateUtils.dateOnly(widget.clock());
-    final date = await showDatePicker(
-      context: context,
-      initialDate: initial.isBefore(today) ? today : initial,
-      firstDate: today,
-      lastDate: today.add(const Duration(days: 365)),
+  DateTime? _findNextFreeSlot(Duration duration, AppSettings settings) {
+    if (duration <= Duration.zero) return null;
+    final siteStart = _toSiteWall(_start, settings);
+    final dayOpen = _fromSiteWall(
+      siteStart.year,
+      siteStart.month,
+      siteStart.day,
+      settings.businessStartHour,
+      0,
+      settings,
     );
-    if (date == null || !mounted) return null;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(initial),
+    final dayClose = _fromSiteWall(
+      siteStart.year,
+      siteStart.month,
+      siteStart.day,
+      settings.businessEndHour,
+      0,
+      settings,
     );
-    if (time == null) return null;
-    return roundUpToQuarter(
-      DateTime(date.year, date.month, date.day, time.hour, time.minute),
-    );
+    final now = widget.clock();
+    var candidate = _start.isAfter(now) ? _start : roundUpToQuarter(now);
+    if (candidate.isBefore(dayOpen)) candidate = dayOpen;
+
+    while (!candidate.add(duration).isAfter(dayClose)) {
+      final candidateEnd = candidate.add(duration);
+      final overlaps = _dayBookings.any(
+        (b) =>
+            b.startTime.isBefore(candidateEnd) && b.endTime.isAfter(candidate),
+      );
+      if (!overlaps) return candidate;
+      candidate = candidate.add(const Duration(minutes: 15));
+    }
+    return null;
   }
 
-  Future<void> _pickStart() async {
-    final picked = await _pickDateTime(_start);
+  String _availabilityLabel(BuildContext context) {
+    if (_available == true) return 'Free';
+    final overlapping = _dayBookings.where(
+      (b) => b.startTime.isBefore(_end) && b.endTime.isAfter(_start),
+    );
+    if (overlapping.isEmpty) return 'Booked at this time';
+    final first = overlapping.first;
+    final settings = _readSettings(context);
+    final siteTime = _toSiteWall(first.startTime, settings);
+    return 'Booked from ${formatTime(context, siteTime)}';
+  }
+
+  Future<void> _pickStartTime() async {
+    final settings = _readSettings(context);
+    final siteStart = _toSiteWall(_start, settings);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: siteStart.hour, minute: siteStart.minute),
+    );
     if (picked == null || !mounted) return;
+    final rounded = roundUpToQuarter(
+      DateTime(
+        siteStart.year,
+        siteStart.month,
+        siteStart.day,
+        picked.hour,
+        picked.minute,
+      ),
+    );
+    final newStart = _fromSiteWall(
+      rounded.year,
+      rounded.month,
+      rounded.day,
+      rounded.hour,
+      rounded.minute,
+      settings,
+    );
     final length = _end.difference(_start);
     _update(() {
-      _start = picked;
-      _end = picked.add(
+      _start = newStart;
+      _end = newStart.add(
         length > Duration.zero ? length : const Duration(hours: 1),
       );
     });
   }
 
-  Future<void> _pickEnd() async {
-    final picked = await _pickDateTime(_end);
+  Future<void> _pickEndTime() async {
+    final settings = _readSettings(context);
+    final siteEnd = _toSiteWall(_end, settings);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: siteEnd.hour, minute: siteEnd.minute),
+    );
     if (picked == null || !mounted) return;
-    _update(() => _end = picked);
+    final rounded = roundUpToQuarter(
+      DateTime(
+        siteEnd.year,
+        siteEnd.month,
+        siteEnd.day,
+        picked.hour,
+        picked.minute,
+      ),
+    );
+    final newEnd = _fromSiteWall(
+      rounded.year,
+      rounded.month,
+      rounded.day,
+      rounded.hour,
+      rounded.minute,
+      settings,
+    );
+    _update(() => _end = newEnd);
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  String _formatDurationLabel(int minutes) {
+    if (minutes < 60) return '$minutes min';
+    final hours = minutes ~/ 60;
+    final mins = minutes % 60;
+    if (mins == 0) return '$hours h';
+    return '$hours h $mins';
   }
 
   Future<void> _submit() async {
     if (_saving || !_formKey.currentState!.validate()) return;
     final room = _room;
     if (room == null) return;
-    if (!_end.isAfter(_start)) {
-      _showMessage('End time must be after start time.');
-      return;
-    }
-    if (_startInPast) {
+    if (_startInPast || _validationError(_readSettings(context)) != null) {
       setState(() {});
-      _showMessage('Pick a start time that is not in the past.');
-      return;
-    }
-    final validationError = _validationError(_readSettings(context));
-    if (validationError != null) {
-      setState(() {});
-      _showMessage(validationError);
       return;
     }
     setState(() => _saving = true);
@@ -316,218 +485,391 @@ class _BookingFormState extends State<BookingForm> {
     final room = _room;
     const gap = SizedBox(height: AppSpacing.lg);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.header != null) ...[widget.header!, gap],
-                DropdownButtonFormField<Room>(
-                  initialValue: room,
-                  isExpanded: true,
-                  itemHeight: null,
-                  decoration: InputDecoration(
-                    labelText: 'Room',
-                    helperText: room == null
-                        ? null
-                        : '${formatPeople(room.capacity)} · ${room.location}',
-                    helperMaxLines: 3,
-                  ),
-                  selectedItemBuilder: (context) => [
-                    for (final item in widget.rooms)
-                      Text(item.name,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ],
-                  items: [
-                    for (final item in widget.rooms)
-                      DropdownMenuItem<Room>(
-                        value: item,
-                        child: Text(item.name,
-                            maxLines: 2, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged:
-                      enabled ? (value) => _update(() => _room = value) : null,
-                  validator: (value) => value == null ? 'Select a room' : null,
-                ),
-                gap,
-                TextFormField(
-                  controller: _titleController,
-                  enabled: enabled,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: 'Title'),
-                  validator: (value) => (value == null || value.trim().isEmpty)
-                      ? 'Provide a title'
-                      : null,
-                ),
-                gap,
-                _DateTimeField(
-                  label: 'Start',
-                  value: _start,
-                  errorText: !widget.readOnly && _startInPast
-                      ? 'Start time is in the past.'
-                      : null,
-                  onTap: enabled ? _pickStart : null,
-                ),
-                gap,
-                Text('Duration', style: theme.textTheme.titleSmall),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    for (final minutes in BookingForm.presets)
-                      ChoiceChip(
-                        label: Text('$minutes min'),
-                        materialTapTargetSize: MaterialTapTargetSize.padded,
-                        selected: _end.difference(_start).inMinutes == minutes,
-                        onSelected: enabled &&
-                                minutes <= settings.maxBookingMinutes
-                            ? (_) => _update(() =>
-                                _end = _start.add(Duration(minutes: minutes)))
-                            : null,
-                      ),
-                  ],
-                ),
-                gap,
-                _DateTimeField(
-                  label: 'End',
-                  value: _end,
-                  errorText: _end.isAfter(_start)
-                      ? null
-                      : 'Choose an end after the start.',
-                  onTap: enabled ? _pickEnd : null,
-                ),
-                if (validationError != null &&
-                    !_startInPast &&
-                    _end.isAfter(_start)) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      validationError,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ],
-                if (validationError == null &&
-                    _available != null &&
-                    room != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  _Availability(room: room, available: _available!),
-                ],
-                gap,
-                TextFormField(
-                  controller: _notesController,
-                  enabled: enabled,
-                  maxLines: 3,
-                  decoration:
-                      const InputDecoration(labelText: 'Notes (optional)'),
-                ),
-                if (!widget.readOnly) ...[
-                  const SizedBox(height: AppSpacing.xl),
-                  ElevatedButton.icon(
-                    onPressed: _saving ? null : _submit,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              semanticsLabel: 'Saving',
+    final now = widget.clock();
+    final siteNow = _toSiteWall(now, settings);
+    final todayWall = DateTime(siteNow.year, siteNow.month, siteNow.day);
+    final horizon = settings.bookingHorizonDays;
+    final days = List<DateTime>.generate(
+      horizon + 1,
+      (i) => todayWall.add(Duration(days: i)),
+    );
+
+    final siteStart = _toSiteWall(_start, settings);
+    final siteEnd = _toSiteWall(_end, settings);
+    final durationMinutes = _end.difference(_start).inMinutes;
+    final allowedPresets = [
+      for (final m in BookingForm.presets)
+        if (m <= settings.maxBookingMinutes) m,
+    ];
+    final isPreset = allowedPresets.contains(durationMinutes);
+
+    final dayOpen = _fromSiteWall(
+      siteStart.year,
+      siteStart.month,
+      siteStart.day,
+      settings.businessStartHour,
+      0,
+      settings,
+    );
+    final dayClose = _fromSiteWall(
+      siteStart.year,
+      siteStart.month,
+      siteStart.day,
+      settings.businessEndHour,
+      0,
+      settings,
+    );
+
+    final nextFree = _available == false
+        ? _findNextFreeSlot(_end.difference(_start), settings)
+        : null;
+
+    String? disabledReason;
+    if (!widget.readOnly) {
+      if (room == null) {
+        disabledReason = 'Select a room';
+      } else if (!_end.isAfter(_start)) {
+        disabledReason = 'Choose an end after the start.';
+      } else if (_startInPast) {
+        disabledReason = 'Pick a start time that is not in the past.';
+      } else if (validationError != null) {
+        disabledReason = validationError;
+      } else if (_available == false) {
+        disabledReason = '${room.name} is already booked at this time';
+      }
+    }
+
+    final canSubmit = enabled && disabledReason == null;
+
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.header != null) ...[widget.header!, gap],
+                      if (_showConflictHelp) ...[
+                        Card(
+                          color: theme.colorScheme.errorContainer,
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Someone else booked this time first.',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: theme.colorScheme.onErrorContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Wrap(
+                                  spacing: AppSpacing.sm,
+                                  children: [
+                                    if (_conflictNextFree != null)
+                                      TextButton(
+                                        onPressed: () {
+                                          final d = _end.difference(_start);
+                                          _update(() {
+                                            _start = _conflictNextFree!;
+                                            _end = _conflictNextFree!.add(d);
+                                          });
+                                        },
+                                        child: Text(
+                                          'Next free: ${formatTime(context, _toSiteWall(_conflictNextFree!, settings))}',
+                                        ),
+                                      ),
+                                    if (_conflictAltRoom != null)
+                                      TextButton(
+                                        onPressed: () => _update(
+                                            () => _room = _conflictAltRoom),
+                                        child: Text(
+                                            'Try ${_conflictAltRoom!.name}'),
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ),
-                          )
-                        : Icon(widget.submitIcon),
-                    label: Text(widget.submitLabel),
+                          ),
+                        ),
+                        gap,
+                      ],
+                      // 1. Room
+                      DropdownButtonFormField<Room>(
+                        initialValue: room,
+                        isExpanded: true,
+                        itemHeight: null,
+                        decoration: InputDecoration(
+                          labelText: 'Room',
+                          helperText: room == null
+                              ? null
+                              : '${formatPeople(room.capacity)} · ${room.location}',
+                          helperMaxLines: 3,
+                        ),
+                        selectedItemBuilder: (context) => [
+                          for (final item in widget.rooms)
+                            Text(item.name,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ],
+                        items: [
+                          for (final item in widget.rooms)
+                            DropdownMenuItem<Room>(
+                              value: item,
+                              child: Text(item.name,
+                                  maxLines: 2, overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
+                        onChanged: enabled
+                            ? (value) => _update(() => _room = value)
+                            : null,
+                        validator: (value) =>
+                            value == null ? 'Select a room' : null,
+                      ),
+                      gap,
+                      // 2. Day
+                      Text('Day', style: theme.textTheme.titleSmall),
+                      const SizedBox(height: AppSpacing.xs),
+                      SizedBox(
+                        height: 48,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: days.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: AppSpacing.xs),
+                          itemBuilder: (context, index) {
+                            final day = days[index];
+                            final isSelected = day.year == siteStart.year &&
+                                day.month == siteStart.month &&
+                                day.day == siteStart.day;
+                            final label = index == 0
+                                ? 'Today'
+                                : formatDay(day, now: todayWall);
+                            return ChoiceChip(
+                              label: Text(label),
+                              selected: isSelected,
+                              onSelected: enabled
+                                  ? (_) {
+                                      final len = _end.difference(_start);
+                                      final newStart = _fromSiteWall(
+                                        day.year,
+                                        day.month,
+                                        day.day,
+                                        siteStart.hour,
+                                        siteStart.minute,
+                                        settings,
+                                      );
+                                      _update(() {
+                                        _start = newStart;
+                                        _end = newStart.add(len);
+                                      });
+                                    }
+                                  : null,
+                            );
+                          },
+                        ),
+                      ),
+                      gap,
+                      // 3. Start
+                      MergeSemantics(
+                        child: Semantics(
+                          button: true,
+                          enabled: enabled,
+                          child: InkWell(
+                            onTap: enabled ? _pickStartTime : null,
+                            borderRadius: BorderRadius.circular(AppSpacing.md),
+                            child: InputDecorator(
+                              decoration: InputDecoration(
+                                labelText: 'Start',
+                                errorText: !widget.readOnly && _startInPast
+                                    ? 'Start time is in the past.'
+                                    : null,
+                                enabled: enabled,
+                                suffixIcon: const Icon(Icons.access_time),
+                              ),
+                              child: Text(formatTime(context, siteStart)),
+                            ),
+                          ),
+                        ),
+                      ),
+                      gap,
+                      // 4. Length
+                      Text('Length', style: theme.textTheme.titleSmall),
+                      const SizedBox(height: AppSpacing.xs),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          for (final minutes in allowedPresets)
+                            ChoiceChip(
+                              label: Text(_formatDurationLabel(minutes)),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.padded,
+                              selected: durationMinutes == minutes,
+                              onSelected: enabled
+                                  ? (_) => _update(() => _end =
+                                      _start.add(Duration(minutes: minutes)))
+                                  : null,
+                            ),
+                          ChoiceChip(
+                            label: const Text('Other'),
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            selected: !isPreset,
+                            onSelected: enabled ? (_) => _pickEndTime() : null,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      // Summary line in words
+                      Text(
+                        '${formatDay(siteStart, now: todayWall)}, '
+                        '${formatTime(context, siteStart)} to ${formatTime(context, siteEnd)}',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      // DayBar + availability in words
+                      if (room != null) ...[
+                        DayBar(
+                          dayStart: dayOpen,
+                          dayEnd: dayClose,
+                          bookedRanges: [
+                            for (final b in _dayBookings)
+                              DayBarRange(start: b.startTime, end: b.endTime),
+                          ],
+                          ownRanges: [
+                            if (_end.isAfter(_start))
+                              DayBarRange(start: _start, end: _end),
+                          ],
+                          now: now,
+                        ),
+                        if (_available != null) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Semantics(
+                            liveRegion: true,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _availabilityLabel(context),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: _available!
+                                          ? theme.colorScheme.onSurfaceVariant
+                                          : theme.colorScheme.error,
+                                    ),
+                                  ),
+                                ),
+                                if (_available == false && nextFree != null)
+                                  TextButton(
+                                    onPressed: enabled
+                                        ? () {
+                                            final d = _end.difference(_start);
+                                            _update(() {
+                                              _start = nextFree;
+                                              _end = nextFree.add(d);
+                                            });
+                                          }
+                                        : null,
+                                    child: const Text('Next free time'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                      gap,
+                      // 5. Title (optional, no autofocus)
+                      TextFormField(
+                        controller: _titleController,
+                        enabled: enabled,
+                        autofocus: false,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                            labelText: 'Title (optional)'),
+                      ),
+                      gap,
+                      // 6. Notes (closed behind "Add notes" when empty)
+                      if (!_showNotes && _notesController.text.isEmpty)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: enabled
+                                ? () => setState(() => _showNotes = true)
+                                : null,
+                            icon: const Icon(Icons.note_add_outlined),
+                            label: const Text('Add notes'),
+                          ),
+                        )
+                      else
+                        TextFormField(
+                          controller: _notesController,
+                          enabled: enabled,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                              labelText: 'Notes (optional)'),
+                        ),
+                      if (widget.footer != null) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        widget.footer!,
+                      ],
+                    ],
                   ),
-                ],
-                if (widget.footer != null) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  widget.footer!,
-                ],
-              ],
+                ),
+              ),
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Availability extends StatelessWidget {
-  const _Availability({required this.room, required this.available});
-
-  final Room room;
-  final bool available;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = available ? scheme.onSurface : scheme.error;
-    return Semantics(
-      liveRegion: true,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            available ? Icons.event_available : Icons.event_busy,
-            color: color,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              available
-                  ? 'Available at this time'
-                  : '${room.name} is already booked at this time',
-              style: TextStyle(color: color),
+        if (!widget.readOnly)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                AppSpacing.md,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (disabledReason != null) ...[
+                      Text(
+                        disabledReason,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                    ],
+                    FilledButton.icon(
+                      onPressed: canSubmit ? _submit : null,
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                semanticsLabel: 'Saving',
+                              ),
+                            )
+                          : Icon(widget.submitIcon),
+                      label: Text(widget.submitLabel),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DateTimeField extends StatelessWidget {
-  const _DateTimeField({
-    required this.label,
-    required this.value,
-    required this.onTap,
-    this.errorText,
-  });
-
-  final String label;
-  final DateTime value;
-  final String? errorText;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MergeSemantics(
-      child: Semantics(
-        button: true,
-        enabled: onTap != null,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppSpacing.md),
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: label,
-              errorText: errorText,
-              errorMaxLines: 3,
-              enabled: onTap != null,
-              suffixIcon: const Icon(Icons.calendar_today),
-            ),
-            child: Text(formatDayTime(context, value)),
-          ),
-        ),
-      ),
+      ],
     );
   }
 }

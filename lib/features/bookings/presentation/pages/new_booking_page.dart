@@ -3,7 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/local_database.dart';
+import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/database/models/room.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/app_error.dart';
 import '../../../../shared/widgets/app_loading.dart';
 import '../../../../shared/widgets/empty_state.dart';
@@ -11,10 +13,18 @@ import '../viewmodels/booking_view_model.dart';
 import '../widgets/booking_form.dart';
 
 class NewBookingPage extends StatefulWidget {
-  const NewBookingPage({super.key, this.initialRoomId, this.clock});
+  const NewBookingPage({
+    super.key,
+    this.initialRoomId,
+    this.initialStart,
+    this.clock,
+  });
 
   /// Preselected room, from `/bookings/new?roomId=`.
   final String? initialRoomId;
+
+  /// Preselected start time, from `/bookings/new?start=`.
+  final DateTime? initialStart;
 
   /// Optional clock override passed to [BookingForm] (for testing).
   final DateTime Function()? clock;
@@ -26,6 +36,7 @@ class NewBookingPage extends StatefulWidget {
 class _NewBookingPageState extends State<NewBookingPage> {
   List<Room>? _rooms;
   bool _failed = false;
+  int _conflictCount = 0;
 
   @override
   void initState() {
@@ -73,12 +84,15 @@ class _NewBookingPageState extends State<NewBookingPage> {
     return BookingForm(
       rooms: rooms,
       initialRoomId: widget.initialRoomId,
+      initialStart: widget.initialStart,
+      conflictCount: _conflictCount,
       clock: widget.clock ?? DateTime.now,
       submitLabel: 'Create Booking',
       submitIcon: Icons.check,
       onSubmit: (room, start, end, title, notes) async {
         final messenger = ScaffoldMessenger.of(context);
         final navigator = Navigator.of(context);
+        final router = GoRouter.maybeOf(context);
         final vm = context.read<BookingViewModel>();
         final success = await vm.createBooking(
           roomId: room.id,
@@ -89,13 +103,41 @@ class _NewBookingPageState extends State<NewBookingPage> {
         );
         if (!context.mounted) return;
 
-        final message = success
-            ? vm.infoMessage ?? 'Booking created.'
-            : vm.error ?? 'Unable to create booking.';
+        if (!success && vm.lastErrorWasConflict) {
+          vm.clearMessages();
+          setState(() => _conflictCount++);
+          return;
+        }
+
+        String message;
+        SnackBarAction? action;
+        if (success) {
+          if (vm.infoMessage != null) {
+            message = vm.infoMessage!;
+          } else if (vm.bookings.any((b) =>
+              b.roomId == room.id &&
+              b.startTime == start &&
+              b.status == db.BookingStatus.pending)) {
+            message = 'Sent for approval';
+          } else {
+            final now = (widget.clock ?? DateTime.now)();
+            final dayStr = formatDay(start, now: now).toLowerCase();
+            final timeStr = formatTime(context, start);
+            message = 'Booked: ${room.name}, $dayStr $timeStr';
+            if (router != null) {
+              action = SnackBarAction(
+                label: 'View',
+                onPressed: () => router.go('/bookings'),
+              );
+            }
+          }
+        } else {
+          message = vm.error ?? 'Unable to create booking.';
+        }
         vm.clearMessages();
         messenger
           ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text(message)));
+          ..showSnackBar(SnackBar(content: Text(message), action: action));
         if (success) navigator.pop(true);
       },
     );

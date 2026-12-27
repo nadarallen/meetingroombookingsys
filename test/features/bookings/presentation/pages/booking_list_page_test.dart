@@ -77,7 +77,8 @@ void main() {
       final firstTop = tester.getTopLeft(find.text('Morning Standup')).dy;
       final secondTop =
           tester.getTopLeft(find.text('Afternoon Retrospective')).dy;
-      expect(firstTop, lessThan(secondTop));
+      // History is newest first.
+      expect(secondTop, lessThan(firstTop));
     });
 
     testWidgets(

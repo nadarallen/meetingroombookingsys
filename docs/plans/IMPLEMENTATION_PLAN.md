@@ -535,7 +535,7 @@ Rules for all tasks: works at 360 dp and 200% text, in dark mode, with TalkBack 
 - Files (owned): `lib/features/rooms/**`, `lib/features/maps/**`, `lib/core/routing/app_router.dart`, related tests.
 - Acceptance: as M8-01.
 
-### [ ] M8-03 Booking form and My bookings
+### [x] M8-03 Booking form and My bookings
 - Files (owned): `lib/features/bookings/**`, related tests.
 - Acceptance: as M8-01.
 

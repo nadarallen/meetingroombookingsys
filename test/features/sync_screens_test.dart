@@ -201,7 +201,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Booked'), findsOneWidget);
+      expect(find.text('Boardroom Alpha'), findsOneWidget);
       expect(find.text('Untitled'), findsNothing);
       expect(find.text('null'), findsNothing);
       expect(tester.takeException(), isNull);

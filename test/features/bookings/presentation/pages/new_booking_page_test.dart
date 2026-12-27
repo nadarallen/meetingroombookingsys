@@ -54,10 +54,16 @@ void main() {
     authRepo.dispose();
   });
 
-  testWidgets('end before start shows error', (tester) async {
+  testWidgets('initialStart pre-fills start time and ignores null',
+      (tester) async {
+    final start = DateTime(2026, 6, 18, 11, 0);
     await pumpWithProviders(
       tester,
-      const NewBookingPage(),
+      NewBookingPage(
+        initialRoomId: 'r1',
+        initialStart: start,
+        clock: () => DateTime(2026, 6, 15, 9, 0),
+      ),
       authViewModel: authVm,
       localDatabase: localDb,
       syncManager: syncManager,
@@ -67,36 +73,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Move Start to the 15th of next month so End can be set to the 10th.
-    await tester.tap(find.byIcon(Icons.calendar_today).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Next month'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('15'));
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-
-    // Now set End to the 10th of next month (strictly before Start).
-    await tester.tap(find.byIcon(Icons.calendar_today).last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('10'));
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Title'),
-      'Invalid Range Meeting',
-    );
-    final createButton = find.widgetWithText(ElevatedButton, 'Create Booking');
-    await tester.ensureVisible(createButton);
-    await tester.tap(createButton);
-    await tester.pump();
-
-    expect(find.text('End time must be after start time.'), findsOneWidget);
+    expect(find.textContaining('11:00 AM to 12:00 PM'), findsOneWidget);
   });
 
   testWidgets('offline submit shows the saved-on-this-device snackbar',
@@ -127,10 +104,10 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Title'),
+      find.widgetWithText(TextFormField, 'Title (optional)'),
       'Offline Sync Check',
     );
-    final createButton = find.widgetWithText(ElevatedButton, 'Create Booking');
+    final createButton = find.widgetWithText(FilledButton, 'Create Booking');
     await tester.ensureVisible(createButton);
     await tester.tap(createButton);
     await tester.pump();

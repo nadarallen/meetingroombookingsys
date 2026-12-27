@@ -2,22 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/models/booking.dart' as db;
+import '../../../../core/utils/formatters.dart';
 import '../viewmodels/booking_view_model.dart';
 
 /// Asks first, then cancels. Returns true when the booking was cancelled.
 Future<bool> confirmAndCancelBooking(
   BuildContext context,
-  db.Booking booking,
-) async {
+  db.Booking booking, {
+  String? roomName,
+}) async {
   final vm = context.read<BookingViewModel>();
   final messenger = ScaffoldMessenger.of(context);
+  final roomLabel = roomName ?? 'This room';
+  final timeLabel = formatDayTime(context, booking.startTime);
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       scrollable: true,
       title: const Text('Cancel booking?'),
       content: Text(
-        '${(booking.title?.trim().isNotEmpty == true) ? booking.title! : 'Booked'} will be cancelled and the room '
+        '$roomLabel on $timeLabel will be cancelled and the room '
         'freed for others.',
       ),
       actions: [

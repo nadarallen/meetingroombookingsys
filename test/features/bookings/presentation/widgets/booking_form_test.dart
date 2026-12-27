@@ -93,8 +93,8 @@ void main() {
         _MockSyncManager());
 
     expect(find.textContaining('1 person'), findsOneWidget);
-    for (final minutes in BookingForm.presets) {
-      final chip = find.widgetWithText(ChoiceChip, '$minutes min');
+    for (final label in ['30 min', '1 h', '1 h 30', '2 h']) {
+      final chip = find.widgetWithText(ChoiceChip, label);
       await tester.tap(chip);
       await tester.pumpAndSettle();
       expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
@@ -105,11 +105,21 @@ void main() {
 
   testWidgets('a taken slot is shown inline', (tester) async {
     useSmallPhone(tester);
+    final db = database(conflict: true);
+    when(() => db.getBookings(roomId: any(named: 'roomId'))).thenAnswer(
+      (_) async => [
+        aBooking(
+          roomId: 'room-2',
+          startTime: DateTime(2030, 1, 1, 10),
+          endTime: DateTime(2030, 1, 1, 11),
+        ),
+      ],
+    );
     await pump(
         tester,
         NewBookingPage(
             initialRoomId: 'room-2', clock: () => DateTime(2030, 1, 1, 10)),
-        database(conflict: true),
+        db,
         _MockSyncManager());
 
     expect(find.text('Huddle is already booked at this time'), findsOneWidget);
@@ -128,8 +138,8 @@ void main() {
     );
 
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Title'), 'Planning');
-    final button = find.widgetWithText(ElevatedButton, 'Create Booking');
+        find.widgetWithText(TextFormField, 'Title (optional)'), 'Planning');
+    final button = find.widgetWithText(FilledButton, 'Create Booking');
     await tester.tap(button);
     await tester.tap(button);
     await tester.pump();
@@ -158,7 +168,8 @@ void main() {
       ),
       localDatabase: database(),
     );
-    await tester.enterText(find.widgetWithText(TextFormField, 'Title'), 'Late');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Title (optional)'), 'Late');
     now = now.add(const Duration(hours: 1));
     await tester.tap(find.text('Create Booking'));
     await tester.pump();
@@ -244,7 +255,7 @@ void main() {
 
     expect(find.textContaining('30 minutes'), findsNothing);
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Title'), 'New title');
+        find.widgetWithText(TextFormField, 'Title (optional)'), 'New title');
     await tester.tap(find.text('Save Changes'));
     await tester.pumpAndSettle();
     expect(submitted, 1);
@@ -284,7 +295,7 @@ void main() {
       maxBookingMinutes: 30,
       bookingHorizonDays: 7,
     ));
-    await tester.tap(find.widgetWithText(ChoiceChip, '60 min'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '1 h'));
     await tester.pumpAndSettle();
     expect(find.textContaining('30 minutes'), findsOneWidget);
   });
@@ -370,16 +381,14 @@ void main() {
       sync,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Available at this time'), findsOneWidget);
+    expect(find.text('Free'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '90 min'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '1 h 30'));
     await tester.pumpAndSettle();
     expect(find.textContaining('within business hours'), findsOneWidget);
-    expect(find.text('Available at this time'), findsNothing);
   });
 
-  testWidgets('disables duration presets above maxBookingMinutes',
-      (tester) async {
+  testWidgets('hides duration presets above maxBookingMinutes', (tester) async {
     final sync = _MockSyncManager();
     when(() => sync.appSettings).thenReturn(const AppSettings(
       businessStartHour: 9,
@@ -402,8 +411,10 @@ void main() {
       sync,
     );
 
-    final chip90 =
-        tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '90 min'));
-    expect(chip90.onSelected, isNull);
+    expect(find.widgetWithText(ChoiceChip, '30 min'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '1 h'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '1 h 30'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '2 h'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Other'), findsOneWidget);
   });
 }
