@@ -527,7 +527,7 @@ Findings: Home is a menu that repeats the bottom bar; no screen shows when a roo
 Direction: keep the app's identity (indigo seed, Material 3, light and dark, Roboto). One new element carries the design: the **day bar**, a thin strip of the business day with the booked parts filled in and a mark for now. It appears on Home, Rooms and the room page, so availability is seen before anything is typed. Everything around it stays quiet: fewer boxes, one filled button on each screen, no new colours outside the scheme and the status pairs, no decorative motion.
 Rules for all tasks: works at 360 dp and 200% text, in dark mode, with TalkBack labels, touch targets of 48 dp, and from 600 dp width; colour is never the only signal; plain sentences in sentence case; times in site time; loading, empty, offline and error states for every list.
 
-### [ ] M8-01 Day bar, Home and sync line
+### [x] M8-01 Day bar, Home and sync line
 - Files (owned): `lib/core/theme/**`, `lib/shared/widgets/**`, `lib/core/utils/**`, `lib/features/home/**`, related tests.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 

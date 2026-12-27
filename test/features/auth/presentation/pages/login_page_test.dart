@@ -98,7 +98,7 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Welcome, Asha Example'), findsOneWidget);
+      expect(find.text('Hello, Asha'), findsOneWidget);
       expect(find.byType(LoginPage), findsNothing);
     });
 

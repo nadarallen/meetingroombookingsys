@@ -86,7 +86,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomePage), findsOneWidget);
-      expect(find.text('Welcome, Asha Example'), findsOneWidget);
+      expect(find.text('Hello, Asha'), findsOneWidget);
     });
 
     testWidgets('non-admin redirected from /admin and all /admin/* subroutes',
@@ -193,13 +193,13 @@ void main() {
       expect(find.byType(AdminDashboardPage), findsNothing);
     });
 
-    for (final (tile, expectedMarker) in [
-      ('Dashboard', 'System Overview'),
-      ('User Management', 'No users found'),
-      ('Analytics', 'Export CSV'),
-      ('System Settings', 'Booking policy'),
+    for (final (path, expectedMarker) in [
+      ('/admin', 'System Overview'),
+      ('/admin/users', 'No users found'),
+      ('/admin/analytics', 'Export CSV'),
+      ('/admin/settings', 'Booking policy'),
     ]) {
-      testWidgets('admin home tile "$tile" opens its dashboard tab',
+      testWidgets('admin route "$path" opens its dashboard tab',
           (tester) async {
         final router = AppRouter(authViewModel).router;
         addTearDown(router.dispose);
@@ -218,14 +218,7 @@ void main() {
         repo.emitUser(aUser(role: 'admin'));
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.text(tile),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text(tile));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(tile));
+        router.go(path);
         await tester.pumpAndSettle();
 
         expect(find.byType(AdminDashboardPage), findsOneWidget);

@@ -121,7 +121,7 @@ void main() {
         'department': 'Engineering',
         'password': 'correct horse battery',
       });
-      expect(find.text('Welcome, Asha Example'), findsOneWidget);
+      expect(find.text('Hello, Asha'), findsOneWidget);
     });
   });
 }

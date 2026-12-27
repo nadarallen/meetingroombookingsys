@@ -91,7 +91,7 @@ void main() {
 
     await tester.tap(destination('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('Welcome, Asha Example'), findsOneWidget);
+    expect(find.text('Hello, Asha'), findsOneWidget);
   });
 
   testWidgets('the booking form covers the bottom navigation', (tester) async {
