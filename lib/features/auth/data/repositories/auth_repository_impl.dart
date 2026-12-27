@@ -1,53 +1,34 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart';
-
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/session_store.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../domain/errors/auth_failure.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../datasources/auth_remote_datasource.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
-  AuthRepositoryImpl(this._remote);
+  AuthRepositoryImpl(this._client, this._sessionStore);
 
-  final AuthRemoteDataSource _remote;
+  final ApiClient _client;
+  final SessionStore _sessionStore;
 
   @override
   Stream<UserProfile?> userStream() {
-    StreamSubscription<User?>? authSub;
-    StreamSubscription<Map<String, dynamic>?>? profileSub;
+    StreamSubscription<UserProfile?>? storeSub;
     late final StreamController<UserProfile?> controller;
 
     controller = StreamController<UserProfile?>(
       onListen: () {
-        authSub = _remote.authStateChanges().listen(
+        final cached = _sessionStore.lastUser;
+        if (!controller.isClosed) {
+          controller.add(cached);
+        }
+
+        storeSub = _sessionStore.userChanges.listen(
           (user) {
-            profileSub?.cancel();
-            profileSub = null;
-            if (user == null) {
-              if (!controller.isClosed) {
-                controller.add(null);
-              }
-              return;
+            if (!controller.isClosed) {
+              controller.add(user);
             }
-            profileSub = _remote.watchUserProfile(user.uid).listen(
-              (data) {
-                if (!controller.isClosed) {
-                  controller.add(
-                    UserProfile.fromMap(
-                      user.uid,
-                      data ?? const <String, dynamic>{},
-                      email: user.email ?? '',
-                    ),
-                  );
-                }
-              },
-              onError: (Object error, StackTrace stackTrace) {
-                if (!controller.isClosed) {
-                  controller.addError(error, stackTrace);
-                }
-              },
-            );
           },
           onError: (Object error, StackTrace stackTrace) {
             if (!controller.isClosed) {
@@ -55,10 +36,13 @@ class AuthRepositoryImpl implements AuthRepository {
             }
           },
         );
+
+        if (cached != null || _sessionStore.refreshToken != null) {
+          unawaited(refreshUser());
+        }
       },
       onCancel: () async {
-        await profileSub?.cancel();
-        await authSub?.cancel();
+        await storeSub?.cancel();
       },
     );
 
@@ -66,11 +50,52 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<void> refreshUser() async {
+    if (_sessionStore.refreshToken == null &&
+        _sessionStore.accessToken == null) {
+      return;
+    }
+
+    try {
+      final data = await _client.get('/me');
+      if (data == null) return;
+      final id = data['id'];
+      if (id is! String || id.isEmpty) return;
+      // Do not resurrect a signed-out session or overwrite a different user.
+      if (_sessionStore.refreshToken == null &&
+          _sessionStore.accessToken == null) {
+        return;
+      }
+      final storedUser = _sessionStore.lastUser;
+      if (storedUser == null || storedUser.uid != id) {
+        return;
+      }
+      final user = UserProfile.fromMap(id, data);
+      await _sessionStore.saveUser(user);
+    } on ApiException catch (e) {
+      if (e.isTemporary) {
+        // Keep stored user when offline or server is temporarily unavailable.
+        return;
+      }
+      if (e.code == 'unauthenticated' ||
+          e.code == 'invalid_refresh_token' ||
+          e.code == 'account_disabled') {
+        await _sessionStore.clear();
+      }
+    }
+  }
+
+  @override
   Future<void> login(String email, String password) async {
     try {
-      await _remote.signIn(email, password);
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure(_mapAuthCode(e.code));
+      final data = await _client.post(
+        '/auth/login',
+        body: {'email': email, 'password': password},
+        authenticated: false,
+      );
+      await _saveSessionResponse(data);
+    } on ApiException catch (e) {
+      throw AuthFailure(e.message);
     }
   }
 
@@ -81,84 +106,130 @@ class AuthRepositoryImpl implements AuthRepository {
     required String employeeId,
     required String department,
     required String password,
-    String role = 'member',
   }) async {
     try {
-      final credential = await _remote.signUp(email, password);
-      final user = credential.user;
-      if (user == null) {
-        throw const AuthFailure('Account creation failed.');
-      }
-
-      final profile = UserProfile(
-        uid: user.uid,
-        fullName: fullName,
-        email: email,
-        employeeId: employeeId,
-        department: department,
-        role: role,
+      final data = await _client.post(
+        '/auth/register',
+        body: {
+          'email': email,
+          'password': password,
+          'fullName': fullName,
+          'employeeId': employeeId,
+          'department': department,
+        },
+        authenticated: false,
       );
-
-      await _remote.saveUserProfile(user.uid, profile.toMap());
-      await _remote.updateDisplayName(fullName);
-      return profile;
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure(_mapAuthCode(e.code));
+      return await _saveSessionResponse(data);
+    } on ApiException catch (e) {
+      throw AuthFailure(e.message);
     }
   }
 
   @override
   Future<UserProfile> updateProfile(UserProfile profile) async {
-    final uid = _remote.currentUserId();
-    if (uid == null) {
-      throw const AuthFailure('No authenticated user.');
-    }
-    final normalized = profile.copyWith(uid: uid);
     try {
-      await _remote.saveUserProfile(uid, normalized.toMap());
-      await _remote.updateDisplayName(normalized.fullName);
-      return normalized;
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure(_mapAuthCode(e.code));
-    } catch (_) {
-      throw const AuthFailure('Unable to update profile.');
+      final data = await _client.patch(
+        '/me',
+        body: {
+          'fullName': profile.fullName,
+          'employeeId': profile.employeeId,
+          'department': profile.department,
+        },
+      );
+      if (data == null) {
+        throw const AuthFailure('Unable to update profile.');
+      }
+      final id = data['id'] as String? ?? profile.uid;
+      final updated = UserProfile.fromMap(id, data);
+      await _sessionStore.saveUser(updated);
+      return updated;
+    } on ApiException catch (e) {
+      throw AuthFailure(e.message);
     }
   }
 
   @override
-  Future<void> sendPasswordReset(String email) async {
+  Future<void> resetPassword(
+    String email,
+    String code,
+    String newPassword,
+  ) async {
     try {
-      await _remote.sendPasswordReset(email);
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure(_mapAuthCode(e.code));
+      await _client.post(
+        '/auth/password-reset',
+        body: {
+          'email': email,
+          'code': code,
+          'newPassword': newPassword,
+        },
+        authenticated: false,
+      );
+    } on ApiException catch (e) {
+      throw AuthFailure(e.message);
     }
   }
 
   @override
   Future<void> logout() async {
+    final refreshToken = _sessionStore.refreshToken;
     try {
-      await _remote.signOut();
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure(_mapAuthCode(e.code));
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _client.post(
+          '/auth/logout',
+          body: {'refreshToken': refreshToken},
+          authenticated: false,
+        );
+      }
+    } on ApiException {
+      // Clear local session even when the server cannot be reached.
+    } finally {
+      await _sessionStore.clear();
     }
   }
 
-  String _mapAuthCode(String code) {
-    switch (code) {
-      case 'user-not-found':
-        return 'No user found for that email.';
-      case 'wrong-password':
-        return 'Incorrect password. Please try again.';
-      case 'invalid-email':
-        return 'Email address is invalid.';
-      case 'email-already-in-use':
-        return 'Email already in use. Try signing in instead.';
-      case 'weak-password':
-        return 'Password is too weak. Use at least 6 characters.';
-      case 'user-disabled':
-        return 'This account has been disabled. Contact support.';
-      default:
-        return 'Authentication error ($code). Please try again.';
+  Future<UserProfile> _saveSessionResponse(Map<String, dynamic>? data) async {
+    if (data == null) {
+      throw const AuthFailure('Invalid server response.');
     }
+
+    final UserProfile user;
+    final String accessToken;
+    final DateTime expiresAt;
+    final String refreshToken;
+    try {
+      final userMap = data['user'];
+      final rawAccessToken = data['accessToken'];
+      final expiresAtRaw = data['accessTokenExpiresAt'];
+      final rawRefreshToken = data['refreshToken'];
+
+      if (userMap is! Map<String, dynamic> ||
+          rawAccessToken is! String ||
+          expiresAtRaw is! String ||
+          rawRefreshToken is! String) {
+        throw const AuthFailure('Invalid server response.');
+      }
+
+      final id = userMap['id'];
+      if (id is! String || id.isEmpty) {
+        throw const AuthFailure('Invalid user profile.');
+      }
+
+      user = UserProfile.fromMap(id, userMap);
+      expiresAt = DateTime.parse(expiresAtRaw).toUtc();
+      accessToken = rawAccessToken;
+      refreshToken = rawRefreshToken;
+    } on AuthFailure {
+      rethrow;
+    } catch (_) {
+      throw const AuthFailure('Invalid server response.');
+    }
+
+    await _sessionStore.saveSession(
+      user: user,
+      accessToken: accessToken,
+      accessTokenExpiresAt: expiresAt,
+      refreshToken: refreshToken,
+    );
+    return user;
   }
 }

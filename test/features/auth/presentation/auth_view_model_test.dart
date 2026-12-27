@@ -103,14 +103,18 @@ void main() {
       expect(viewModel.user, isNull);
     });
 
-    test('sendPasswordReset error path surfaces AuthFailure message', () async {
+    test('resetPassword error path surfaces AuthFailure message', () async {
       await viewModel.init();
-      repo.resetPasswordError = const AuthFailure('User not found.');
+      repo.resetPasswordError = const AuthFailure('Invalid reset code.');
 
-      final ok = await viewModel.sendPasswordReset('missing@example.com');
+      final ok = await viewModel.resetPassword(
+        'missing@example.com',
+        '123456',
+        'correct horse battery',
+      );
 
       expect(ok, isFalse);
-      expect(viewModel.errorMessage, 'User not found.');
+      expect(viewModel.errorMessage, 'Invalid reset code.');
       expect(viewModel.isBusy(AuthOperation.resetPassword), isFalse);
     });
   });

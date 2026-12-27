@@ -81,10 +81,20 @@ class _RegisterPageState extends State<RegisterPage> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _passwordController,
-                      decoration: const InputDecoration(labelText: 'Password'),
+                      decoration: const InputDecoration(
+                        labelText: 'Password',
+                        helperText: '10 to 128 characters',
+                      ),
                       obscureText: true,
-                      validator: (value) =>
-                          Validators.minLength(value, 6, fieldName: 'Password'),
+                      validator: (value) {
+                        if (value == null || value.length < 10) {
+                          return 'Password must be at least 10 characters';
+                        }
+                        if (value.length > 128) {
+                          return 'Password must be at most 128 characters';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 24),
                     SizedBox(
@@ -138,7 +148,6 @@ class _RegisterPageState extends State<RegisterPage> {
       employeeId: _employeeIdController.text,
       department: _departmentController.text,
       password: _passwordController.text,
-      role: 'member',
     );
 
     if (!mounted) return;

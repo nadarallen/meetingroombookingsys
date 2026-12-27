@@ -1,3 +1,6 @@
+// Test helper in tool/ that exercises internal state for README screenshots.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'dart:io';
 import 'dart:ui' as ui;
 

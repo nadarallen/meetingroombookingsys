@@ -70,7 +70,7 @@ class _LoginPageState extends State<LoginPage> {
                     decoration: const InputDecoration(labelText: 'Password'),
                     obscureText: true,
                     validator: (value) =>
-                        Validators.minLength(value, 6, fieldName: 'Password'),
+                        Validators.requiredField(value, fieldName: 'Password'),
                     autofillHints: const [AutofillHints.password],
                   ),
                   Align(
@@ -162,16 +162,22 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _resetPassword() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter your email first.')),
-      );
-      return;
-    }
+    final result =
+        await showDialog<({String email, String code, String newPassword})>(
+      context: context,
+      builder: (_) => _ResetPasswordDialog(
+        initialEmail: _emailController.text.trim(),
+      ),
+    );
+
+    if (result == null || !mounted) return;
 
     final auth = context.read<AuthViewModel>();
-    final ok = await auth.sendPasswordReset(email);
+    final ok = await auth.resetPassword(
+      result.email,
+      result.code,
+      result.newPassword,
+    );
 
     if (!mounted) return;
     final message = auth.errorMessage ?? auth.infoMessage;
@@ -184,5 +190,106 @@ class _LoginPageState extends State<LoginPage> {
     if (ok) {
       _passwordController.clear();
     }
+  }
+}
+
+class _ResetPasswordDialog extends StatefulWidget {
+  const _ResetPasswordDialog({required this.initialEmail});
+
+  final String initialEmail;
+
+  @override
+  State<_ResetPasswordDialog> createState() => _ResetPasswordDialogState();
+}
+
+class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _emailController;
+  final _codeController = TextEditingController();
+  final _newPasswordController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _codeController.dispose();
+    _newPasswordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Reset password'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Ask an admin for a reset code'),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _emailController,
+                decoration: const InputDecoration(labelText: 'Email'),
+                keyboardType: TextInputType.emailAddress,
+                validator: Validators.email,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _codeController,
+                decoration: const InputDecoration(labelText: 'Reset code'),
+                validator: (value) => Validators.requiredField(
+                  value,
+                  fieldName: 'Reset code',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _newPasswordController,
+                decoration: const InputDecoration(
+                  labelText: 'New password',
+                  helperText: '10 characters or more',
+                ),
+                obscureText: true,
+                validator: (value) {
+                  if (value == null || value.length < 10) {
+                    return 'New password must be at least 10 characters';
+                  }
+                  if (value.length > 128) {
+                    return 'New password must be at most 128 characters';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            if (_formKey.currentState?.validate() ?? false) {
+              Navigator.of(context).pop((
+                email: _emailController.text,
+                code: _codeController.text,
+                newPassword: _newPasswordController.text,
+              ));
+            }
+          },
+          child: const Text('Reset'),
+        ),
+      ],
+    );
   }
 }

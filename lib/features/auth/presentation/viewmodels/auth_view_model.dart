@@ -72,12 +72,14 @@ class AuthViewModel extends ChangeNotifier {
     );
   }
 
+  Future<void> refreshUser() => _repository.refreshUser();
+
   Future<bool> login(String email, String password,
       {required bool remember}) async {
     _setBusy(AuthOperation.login, true);
     _setError(null);
     try {
-      await _repository.login(email.trim(), password.trim());
+      await _repository.login(email.trim(), password);
       await _persistRememberPreference(remember, email.trim());
       _setInfo('Welcome back!');
       return true;
@@ -98,7 +100,6 @@ class AuthViewModel extends ChangeNotifier {
     required String employeeId,
     required String department,
     required String password,
-    String role = 'member',
   }) async {
     _setBusy(AuthOperation.register, true);
     _setError(null);
@@ -108,8 +109,7 @@ class AuthViewModel extends ChangeNotifier {
         email: email.trim(),
         employeeId: employeeId.trim(),
         department: department.trim(),
-        password: password.trim(),
-        role: role,
+        password: password,
       );
       _user = profile;
       await _persistRememberPreference(true, email.trim());
@@ -146,18 +146,19 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  Future<bool> sendPasswordReset(String email) async {
+  Future<bool> resetPassword(
+      String email, String code, String newPassword) async {
     _setBusy(AuthOperation.resetPassword, true);
     _setError(null);
     try {
-      await _repository.sendPasswordReset(email.trim());
-      _setInfo('Password reset email sent.');
+      await _repository.resetPassword(email.trim(), code.trim(), newPassword);
+      _setInfo('Password updated. Please sign in.');
       return true;
     } on AuthFailure catch (e) {
       _setError(e.message);
       return false;
     } catch (_) {
-      _setError('Unable to send password reset email.');
+      _setError('Unable to reset password.');
       return false;
     } finally {
       _setBusy(AuthOperation.resetPassword, false);

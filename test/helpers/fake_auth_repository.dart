@@ -53,6 +53,9 @@ class FakeAuthRepository implements AuthRepository {
   Stream<UserProfile?> userStream() => _controller.stream;
 
   @override
+  Future<void> refreshUser() async {}
+
+  @override
   Future<void> login(String email, String password) async {
     lastLoginEmail = email;
     lastLoginPassword = password;
@@ -77,7 +80,6 @@ class FakeAuthRepository implements AuthRepository {
     required String employeeId,
     required String department,
     required String password,
-    String role = 'member',
   }) async {
     lastRegisteredArgs = {
       'fullName': fullName,
@@ -85,7 +87,6 @@ class FakeAuthRepository implements AuthRepository {
       'employeeId': employeeId,
       'department': department,
       'password': password,
-      'role': role,
     };
     if (registerError != null) {
       throw registerError!;
@@ -96,7 +97,6 @@ class FakeAuthRepository implements AuthRepository {
       email: email,
       employeeId: employeeId,
       department: department,
-      role: role,
     );
     emitUser(profile);
     return profile;
@@ -113,7 +113,8 @@ class FakeAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> sendPasswordReset(String email) async {
+  Future<void> resetPassword(
+      String email, String code, String newPassword) async {
     lastResetEmail = email;
     if (resetPasswordError != null) {
       throw resetPasswordError!;

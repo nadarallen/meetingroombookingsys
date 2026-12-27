@@ -1,17 +1,20 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/config/api_config.dart';
 import 'core/database/database_sync_manager.dart';
 import 'core/database/firestore_service.dart';
 import 'core/database/local_database.dart';
 import 'core/database/sync_coordinator.dart';
+import 'core/network/api_client.dart';
+import 'core/network/session_store.dart';
 import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_notifier.dart';
-import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
 import 'features/auth/presentation/viewmodels/auth_view_model.dart';
 import 'shared/services/notification_service.dart';
@@ -20,11 +23,22 @@ import 'shared/services/storage_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!ApiConfig.isValid) {
+    runApp(const _MissingServerAddressApp());
+    return;
+  }
+
   await Firebase.initializeApp();
   await NotificationService.instance.initialize();
   final prefs = await SharedPreferences.getInstance();
 
-  final authRepository = AuthRepositoryImpl(AuthRemoteDataSource());
+  final sessionStore = SharedPreferencesSessionStore(prefs);
+  final apiClient = ApiClient(
+    baseUrl: ApiConfig.baseUrl,
+    httpClient: http.Client(),
+    sessionStore: sessionStore,
+  );
+  final authRepository = AuthRepositoryImpl(apiClient, sessionStore);
   final localDatabase = LocalDatabase.instance;
   final firestoreService = FirestoreService();
   final storageService = StorageService();
@@ -91,6 +105,28 @@ class _MeetingRoomAppState extends State<MeetingRoomApp> {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       routerConfig: router,
+    );
+  }
+}
+
+class _MissingServerAddressApp extends StatelessWidget {
+  const _MissingServerAddressApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'This build has no server address',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

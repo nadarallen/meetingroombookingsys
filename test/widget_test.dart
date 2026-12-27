@@ -52,6 +52,9 @@ class _FakeAuthRepository implements AuthRepository {
   Stream<UserProfile?> userStream() => _controller.stream;
 
   @override
+  Future<void> refreshUser() async {}
+
+  @override
   Future<void> login(String email, String password) =>
       throw UnimplementedError();
 
@@ -62,7 +65,6 @@ class _FakeAuthRepository implements AuthRepository {
     required String employeeId,
     required String department,
     required String password,
-    String role = 'member',
   }) =>
       throw UnimplementedError();
 
@@ -71,7 +73,8 @@ class _FakeAuthRepository implements AuthRepository {
       throw UnimplementedError();
 
   @override
-  Future<void> sendPasswordReset(String email) => throw UnimplementedError();
+  Future<void> resetPassword(String email, String code, String newPassword) =>
+      throw UnimplementedError();
 
   @override
   Future<void> logout() => throw UnimplementedError();

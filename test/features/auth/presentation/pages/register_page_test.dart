@@ -49,7 +49,7 @@ void main() {
       expect(find.text('Employee ID is required'), findsOneWidget);
       expect(find.text('Department is required'), findsOneWidget);
       expect(
-          find.text('Password must be at least 6 characters'), findsOneWidget);
+          find.text('Password must be at least 10 characters'), findsOneWidget);
     });
 
     testWidgets('register page has no admin switch', (tester) async {
@@ -106,7 +106,7 @@ void main() {
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Password'),
-        'secret123',
+        'correct horse battery',
       );
 
       final submit = find.widgetWithText(ElevatedButton, 'Create Account');
@@ -119,8 +119,7 @@ void main() {
         'email': 'asha@example.com',
         'employeeId': 'EMP-1001',
         'department': 'Engineering',
-        'password': 'secret123',
-        'role': 'member',
+        'password': 'correct horse battery',
       });
       expect(find.text('Welcome, Asha Example'), findsOneWidget);
     });

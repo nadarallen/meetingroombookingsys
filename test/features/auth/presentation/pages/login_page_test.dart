@@ -42,8 +42,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('Email is required'), findsOneWidget);
-      expect(
-          find.text('Password must be at least 6 characters'), findsOneWidget);
+      expect(find.text('Password is required'), findsOneWidget);
     });
 
     testWidgets('invalid email error shows on submit', (tester) async {
@@ -111,30 +110,70 @@ void main() {
       );
 
       await tester.tap(find.widgetWithText(TextButton, 'Forgot password?'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ask an admin for a reset code'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Reset'));
       await tester.pump();
 
-      expect(find.text('Please enter your email first.'), findsOneWidget);
+      expect(find.text('Email is required'), findsOneWidget);
       expect(repo.lastResetEmail, isNull);
     });
 
-    testWidgets('forgot password sends reset email when email is provided',
+    testWidgets(
+        'forgot password opens reset dialog at 360dp and 200% text scale',
         (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       await pumpWithProviders(
         tester,
-        const LoginPage(),
+        const MediaQuery(
+          data: MediaQueryData(
+            size: Size(360, 800),
+            textScaler: TextScaler.linear(2.0),
+          ),
+          child: LoginPage(),
+        ),
         authViewModel: authViewModel,
       );
 
+      await tester.tap(find.widgetWithText(TextButton, 'Forgot password?'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ask an admin for a reset code'), findsOneWidget);
+
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
+        find.widgetWithText(TextFormField, 'Email').last,
         'asha@example.com',
       );
-      await tester.tap(find.widgetWithText(TextButton, 'Forgot password?'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reset code'),
+        '123456',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'New password'),
+        'short',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Reset'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(
+        find.text('New password must be at least 10 characters'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'New password'),
+        'correct horse battery',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Reset'));
+      await tester.pumpAndSettle();
 
       expect(repo.lastResetEmail, 'asha@example.com');
-      expect(find.text('Password reset email sent.'), findsOneWidget);
     });
   });
 }

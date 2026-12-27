@@ -507,7 +507,7 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 - Behaviour: the once-a-minute job, Dockerfile, Compose file with several API copies behind a proxy, CI job, `server/README.md`.
 - Acceptance: `A-SERVER`, and the coordinator starts the Compose file.
 
-### [ ] M7-06 App: API client and sign-in
+### [x] M7-06 App: API client and sign-in
 - Behaviour: HTTP client with token refresh, account repository on the API, reset with an admin's code. Firebase Auth is no longer used.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 
