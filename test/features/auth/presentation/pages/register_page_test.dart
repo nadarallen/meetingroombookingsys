@@ -39,7 +39,7 @@ void main() {
         authViewModel: authViewModel,
       );
 
-      final submit = find.widgetWithText(ElevatedButton, 'Create Account');
+      final submit = find.widgetWithText(FilledButton, 'Create account');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pump();
@@ -109,7 +109,7 @@ void main() {
         'correct horse battery',
       );
 
-      final submit = find.widgetWithText(ElevatedButton, 'Create Account');
+      final submit = find.widgetWithText(FilledButton, 'Create account');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();

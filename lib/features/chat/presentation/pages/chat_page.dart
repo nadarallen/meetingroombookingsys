@@ -33,6 +33,20 @@ class _ChatPageState extends State<ChatPage> {
       ),
       child: Consumer<ChatViewModel>(
         builder: (context, vm, _) {
+          if (!vm.isConfigured) {
+            return const Scaffold(
+              appBar: _ChatAppBar(),
+              body: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'The assistant is not configured in this build.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            );
+          }
           if (!vm.isReady) {
             return const Scaffold(
               appBar: _ChatAppBar(),
@@ -141,9 +155,10 @@ class _Composer extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            ElevatedButton(
+            IconButton.filled(
+              tooltip: 'Send message',
               onPressed: sending ? null : () => onSend(controller.text),
-              child: sending
+              icon: sending
                   ? const SizedBox(
                       width: 20,
                       height: 20,
@@ -169,7 +184,7 @@ class _MessageBubble extends StatelessWidget {
     final isUser = message.isUser;
     final colorScheme = theme.colorScheme;
     final bubbleColor =
-        isUser ? colorScheme.primary : colorScheme.surfaceVariant;
+        isUser ? colorScheme.primary : colorScheme.surfaceContainerHighest;
     final textColor =
         isUser ? colorScheme.onPrimary : colorScheme.onSurfaceVariant;
 

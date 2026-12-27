@@ -19,5 +19,7 @@ abstract class AuthRepository {
 
   Future<void> resetPassword(String email, String code, String newPassword);
 
+  Future<void> changePassword(String currentPassword, String newPassword);
+
   Future<void> logout();
 }

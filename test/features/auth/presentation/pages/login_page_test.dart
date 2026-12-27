@@ -38,7 +38,7 @@ void main() {
         authViewModel: authViewModel,
       );
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
       await tester.pump();
 
       expect(find.text('Email is required'), findsOneWidget);
@@ -60,7 +60,7 @@ void main() {
         find.widgetWithText(TextFormField, 'Password'),
         'secret123',
       );
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
       await tester.pump();
 
       expect(find.text('Enter a valid email address'), findsOneWidget);
@@ -95,7 +95,7 @@ void main() {
         find.widgetWithText(TextFormField, 'Password'),
         'secret123',
       );
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
       await tester.pumpAndSettle();
 
       expect(find.text('Hello, Asha'), findsOneWidget);

@@ -27,11 +27,14 @@ class FakeAuthRepository implements AuthRepository {
   Object? registerError;
   Object? updateProfileError;
   Object? resetPasswordError;
+  Object? changePasswordError;
   Object? logoutError;
 
   String? lastLoginEmail;
   String? lastLoginPassword;
   String? lastResetEmail;
+  String? lastChangedCurrentPassword;
+  String? lastChangedNewPassword;
   Map<String, dynamic>? lastRegisteredArgs;
   UserProfile? lastUpdatedProfile;
   int logoutCalls = 0;
@@ -118,6 +121,16 @@ class FakeAuthRepository implements AuthRepository {
     lastResetEmail = email;
     if (resetPasswordError != null) {
       throw resetPasswordError!;
+    }
+  }
+
+  @override
+  Future<void> changePassword(
+      String currentPassword, String newPassword) async {
+    lastChangedCurrentPassword = currentPassword;
+    lastChangedNewPassword = newPassword;
+    if (changePasswordError != null) {
+      throw changePasswordError!;
     }
   }
 

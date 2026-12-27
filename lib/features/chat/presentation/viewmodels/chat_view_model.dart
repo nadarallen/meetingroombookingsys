@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/config/ai_config.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../shared/services/ai/ai_chat_service.dart';
 import '../../domain/models/chat_message.dart';
@@ -25,6 +26,17 @@ class ChatViewModel extends ChangeNotifier {
   bool get isSending => _sending;
   String? get error => _error;
   bool get isReady => _initialised;
+  bool get isConfigured {
+    bool valid(String k) {
+      final t = k.trim();
+      return t.isNotEmpty &&
+          !t.startsWith('YOUR_') &&
+          !t.startsWith('REPLACE_WITH_') &&
+          !t.contains('PLACEHOLDER');
+    }
+
+    return valid(AiConfig.openAiApiKey) || valid(AiConfig.geminiApiKey);
+  }
 
   Future<void> _initialise() async {
     await _buildSystemPrompt();

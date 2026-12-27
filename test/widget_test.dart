@@ -35,7 +35,9 @@ void main() {
 
     await tester.pump();
 
-    expect(find.byType(FlutterLogo), findsOneWidget);
+    expect(find.text('Meeting Room Booking'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(FlutterLogo), findsNothing);
   });
 }
 
@@ -74,6 +76,10 @@ class _FakeAuthRepository implements AuthRepository {
 
   @override
   Future<void> resetPassword(String email, String code, String newPassword) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> changePassword(String currentPassword, String newPassword) =>
       throw UnimplementedError();
 
   @override

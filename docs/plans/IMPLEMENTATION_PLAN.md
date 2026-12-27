@@ -539,7 +539,7 @@ Rules for all tasks: works at 360 dp and 200% text, in dark mode, with TalkBack 
 - Files (owned): `lib/features/bookings/**`, related tests.
 - Acceptance: as M8-01.
 
-### [ ] M8-04 Sign-in, profile, chat and admin
+### [x] M8-04 Sign-in, profile, chat and admin
 - Files (owned): `lib/features/{auth,chat,admin,splash}/**`, related tests.
 - Acceptance: as M8-01.
 

@@ -146,7 +146,7 @@ void main() {
       router.go('/admin');
       await tester.pumpAndSettle();
       expect(find.byType(AdminDashboardPage), findsOneWidget);
-      expect(find.text('System Overview'), findsOneWidget);
+      expect(find.text('Today by room'), findsOneWidget);
 
       router.go('/admin/users');
       await tester.pumpAndSettle();
@@ -194,7 +194,7 @@ void main() {
     });
 
     for (final (path, expectedMarker) in [
-      ('/admin', 'System Overview'),
+      ('/admin', 'Today by room'),
       ('/admin/users', 'No users found'),
       ('/admin/analytics', 'Export CSV'),
       ('/admin/settings', 'Booking policy'),

@@ -12,6 +12,7 @@ enum AuthOperation {
   register,
   updateProfile,
   resetPassword,
+  changePassword,
   logout,
 }
 
@@ -162,6 +163,27 @@ class AuthViewModel extends ChangeNotifier {
       return false;
     } finally {
       _setBusy(AuthOperation.resetPassword, false);
+    }
+  }
+
+  Future<bool> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {
+    _setBusy(AuthOperation.changePassword, true);
+    clearMessages();
+    try {
+      await _repository.changePassword(currentPassword, newPassword);
+      _infoMessage = 'Password updated.';
+      return true;
+    } on AuthFailure catch (error) {
+      _errorMessage = error.message;
+      return false;
+    } catch (_) {
+      _errorMessage = 'Could not update password. Please try again.';
+      return false;
+    } finally {
+      _setBusy(AuthOperation.changePassword, false);
     }
   }
 

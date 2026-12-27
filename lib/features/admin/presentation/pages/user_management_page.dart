@@ -17,6 +17,9 @@ class UserManagementPage extends StatefulWidget {
 }
 
 class _UserManagementPageState extends State<UserManagementPage> {
+  static const int _pageSize = 50;
+  int _visibleCount = _pageSize;
+
   List<AppUser> _users = [];
   List<AppUser> _filteredUsers = [];
   Map<String, _UserBookingStats> _bookingStats = {};
@@ -191,8 +194,26 @@ class _UserManagementPageState extends State<UserManagementPage> {
                         )
                       : ListView.builder(
                           padding: const EdgeInsets.all(16),
-                          itemCount: _filteredUsers.length,
+                          itemCount: (_filteredUsers.length > _visibleCount)
+                              ? _visibleCount + 1
+                              : _filteredUsers.length,
                           itemBuilder: (context, index) {
+                            if (index == _visibleCount) {
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                child: Center(
+                                  child: OutlinedButton(
+                                    onPressed: () => setState(
+                                      () => _visibleCount += _pageSize,
+                                    ),
+                                    child: Text(
+                                      'Show more (${_filteredUsers.length - _visibleCount} remaining)',
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
                             final user = _filteredUsers[index];
                             final stats = _bookingStats[user.id] ??
                                 const _UserBookingStats();

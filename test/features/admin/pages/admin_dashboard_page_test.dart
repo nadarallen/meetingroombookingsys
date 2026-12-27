@@ -94,7 +94,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Pending Approvals'), findsNothing);
+    expect(find.text('Waiting for approval'), findsNothing);
 
     await syncManager.updateAppSettings(
       const AppSettings(confirmationMode: ConfirmationMode.approval),
@@ -110,7 +110,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Pending Approvals'), findsOneWidget);
+    expect(find.text('Waiting for approval'), findsOneWidget);
   });
 
   testWidgets(
@@ -127,16 +127,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('View Analytics'));
-    await tester.tap(find.text('View Analytics'));
+    await tester.ensureVisible(find.text('Analytics').last);
+    await tester.tap(find.text('Analytics').last);
     await tester.pumpAndSettle();
     expect(find.byType(AdminAnalyticsPage), findsOneWidget);
 
     await tester.tap(find.text('Overview'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Send Broadcast'));
-    await tester.tap(find.text('Send Broadcast'));
+    await tester.ensureVisible(find.text('Broadcast'));
+    await tester.tap(find.text('Broadcast'));
     await tester.pumpAndSettle();
 
     expect(find.byType(BroadcastNotificationPage), findsOneWidget);
