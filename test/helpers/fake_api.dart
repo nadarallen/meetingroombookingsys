@@ -37,7 +37,7 @@ class FakeApi {
   final Map<String, Map<String, dynamic>> bookings = {};
 
   int pageSize = 100;
-  http.Response? Function(http.Request request)? onRequest;
+  FutureOr<http.Response?> Function(http.Request request)? onRequest;
 
   RemoteApi createRemoteApi({DateTime Function()? clock}) {
     final client = ApiClient(
@@ -51,7 +51,7 @@ class FakeApi {
 
   MockClient createClient() {
     return MockClient((request) async {
-      final override = onRequest?.call(request);
+      final override = await onRequest?.call(request);
       if (override != null) return override;
 
       final path = request.url.path;

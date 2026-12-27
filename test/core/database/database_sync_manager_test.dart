@@ -843,5 +843,616 @@ void main() {
         isFalse,
       );
     });
+
+    test('background push of create edited in flight keeps edit and syncs',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final initial = aBooking(
+        id: 'b-push-edit-create',
+        roomId: 'room-1',
+        title: 'Initial',
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.create,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(initial);
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var intercepted = false;
+      fakeApi.onRequest = (req) async {
+        if (!intercepted && req.method == 'PUT') {
+          intercepted = true;
+          started.complete();
+          await gate.future;
+        }
+        return null;
+      };
+
+      final pushFuture = syncManager.pushPendingChanges();
+      await started.future;
+
+      await localDb.upsertBooking(
+        initial.copyWith(
+          title: 'Edited In Flight',
+          updatedAt: testNow.add(const Duration(milliseconds: 1)),
+        ),
+      );
+      gate.complete();
+      await pushFuture;
+
+      var local = await localDb.getBookingById('b-push-edit-create');
+      expect(local?.title, 'Edited In Flight');
+      expect(local?.syncStatus, SyncStatus.pendingUp);
+      expect(local?.pendingOp, PendingOp.update);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      local = await localDb.getBookingById('b-push-edit-create');
+      expect(local?.syncStatus, SyncStatus.synced);
+      expect(local?.title, 'Edited In Flight');
+      expect(
+          fakeApi.bookings['b-push-edit-create']?['title'], 'Edited In Flight');
+    });
+
+    test('background push of create cancelled in flight keeps cancel and syncs',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final initial = aBooking(
+        id: 'b-push-cancel-create',
+        roomId: 'room-1',
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.create,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(initial);
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var intercepted = false;
+      fakeApi.onRequest = (req) async {
+        if (!intercepted && req.method == 'PUT') {
+          intercepted = true;
+          started.complete();
+          await gate.future;
+        }
+        return null;
+      };
+
+      final pushFuture = syncManager.pushPendingChanges();
+      await started.future;
+
+      await localDb.upsertBooking(
+        initial.copyWith(
+          status: BookingStatus.cancelled,
+          updatedAt: testNow.add(const Duration(milliseconds: 1)),
+        ),
+      );
+      gate.complete();
+      await pushFuture;
+
+      var local = await localDb.getBookingById('b-push-cancel-create');
+      expect(local?.status, BookingStatus.cancelled);
+      expect(local?.syncStatus, SyncStatus.pendingUp);
+      expect(local?.pendingOp, PendingOp.status);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      local = await localDb.getBookingById('b-push-cancel-create');
+      expect(local?.syncStatus, SyncStatus.synced);
+      expect(local?.status, BookingStatus.cancelled);
+      expect(fakeApi.bookings['b-push-cancel-create']?['status'], 'cancelled');
+    });
+
+    test('background push of create deleted in flight keeps delete and syncs',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final initial = aBooking(
+        id: 'b-push-del-create',
+        roomId: 'room-1',
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.create,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(initial);
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var intercepted = false;
+      fakeApi.onRequest = (req) async {
+        if (!intercepted && req.method == 'PUT') {
+          intercepted = true;
+          started.complete();
+          await gate.future;
+        }
+        return null;
+      };
+
+      final pushFuture = syncManager.pushPendingChanges();
+      await started.future;
+
+      await localDb.upsertBooking(
+        initial.copyWith(
+          syncStatus: SyncStatus.pendingDelete,
+          pendingOp: PendingOp.delete,
+          updatedAt: testNow.add(const Duration(milliseconds: 1)),
+        ),
+      );
+      gate.complete();
+      await pushFuture;
+
+      var local = await localDb.getBookingById('b-push-del-create');
+      expect(local?.syncStatus, SyncStatus.pendingDelete);
+      expect(local?.pendingOp, PendingOp.delete);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      expect(await localDb.getBookingById('b-push-del-create'), isNull);
+      expect(fakeApi.bookings.containsKey('b-push-del-create'), isFalse);
+    });
+
+    test('background push of update edited in flight keeps newer edit',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final server = aBooking(id: 'b-push-edit-update', roomId: 'room-1');
+      fakeApi.bookings[server.id] = server.toCloudMap()..['id'] = server.id;
+      final initial = server.copyWith(
+        title: 'First Edit',
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.update,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(initial);
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var intercepted = false;
+      fakeApi.onRequest = (req) async {
+        if (!intercepted && req.method == 'PATCH') {
+          intercepted = true;
+          started.complete();
+          await gate.future;
+        }
+        return null;
+      };
+
+      final pushFuture = syncManager.pushPendingChanges();
+      await started.future;
+
+      await localDb.upsertBooking(
+        initial.copyWith(
+          title: 'Second Edit',
+          updatedAt: testNow.add(const Duration(milliseconds: 1)),
+        ),
+      );
+      gate.complete();
+      await pushFuture;
+
+      var local = await localDb.getBookingById('b-push-edit-update');
+      expect(local?.title, 'Second Edit');
+      expect(local?.syncStatus, SyncStatus.pendingUp);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      local = await localDb.getBookingById('b-push-edit-update');
+      expect(local?.syncStatus, SyncStatus.synced);
+      expect(local?.title, 'Second Edit');
+      expect(fakeApi.bookings['b-push-edit-update']?['title'], 'Second Edit');
+    });
+
+    test('background push error after edit does not mark newer edit failed',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final server = aBooking(id: 'b-push-err-edit', roomId: 'room-1');
+      fakeApi.bookings[server.id] = server.toCloudMap()..['id'] = server.id;
+      final initial = server.copyWith(
+        title: 'Bad Edit',
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.update,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(initial);
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var failFirst = true;
+      fakeApi.onRequest = (req) async {
+        if (failFirst && req.method == 'PATCH') {
+          failFirst = false;
+          started.complete();
+          await gate.future;
+          return http.Response(
+            jsonEncode({
+              'error': {'code': 'validation_error', 'message': 'bad'},
+            }),
+            422,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return null;
+      };
+
+      final pushFuture = syncManager.pushPendingChanges();
+      await started.future;
+
+      await localDb.upsertBooking(
+        initial.copyWith(
+          title: 'Good Edit',
+          updatedAt: testNow.add(const Duration(milliseconds: 1)),
+        ),
+      );
+      gate.complete();
+      await pushFuture;
+
+      var local = await localDb.getBookingById('b-push-err-edit');
+      expect(local?.title, 'Good Edit');
+      expect(local?.syncStatus, SyncStatus.pendingUp);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      local = await localDb.getBookingById('b-push-err-edit');
+      expect(local?.syncStatus, SyncStatus.synced);
+      expect(local?.title, 'Good Edit');
+      expect(fakeApi.bookings['b-push-err-edit']?['title'], 'Good Edit');
+    });
+
+    test('row deleted before its turn in pushPendingChanges is not sent',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final first = aBooking(
+        id: 'b-first',
+        roomId: 'room-1',
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.create,
+        updatedAt: testNow,
+      );
+      final second = aBooking(
+        id: 'b-second',
+        roomId: 'room-1',
+        startTime: DateTime.utc(2026, 6, 15, 12, 0),
+        endTime: DateTime.utc(2026, 6, 15, 13, 0),
+        syncStatus: SyncStatus.pendingUp,
+        pendingOp: PendingOp.create,
+        updatedAt: testNow.add(const Duration(milliseconds: 1)),
+      );
+      await localDb.upsertBooking(first);
+      await localDb.upsertBooking(second);
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var sentSecond = false;
+      fakeApi.onRequest = (req) async {
+        if (req.method == 'PUT' && req.url.path.endsWith('/b-first')) {
+          started.complete();
+          await gate.future;
+        }
+        if (req.url.path.endsWith('/b-second')) {
+          sentSecond = true;
+        }
+        return null;
+      };
+
+      final pushFuture = syncManager.pushPendingChanges();
+      await started.future;
+
+      await localDb.deleteBooking('b-second');
+      gate.complete();
+      await pushFuture;
+
+      expect(sentSecond, isFalse);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      expect(await localDb.getBookingById('b-second'), isNull);
+      expect(fakeApi.bookings.containsKey('b-second'), isFalse);
+    });
+
+    test('pull does not restore booking deleted locally during fetch',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final booking = aBooking(
+        id: 'b-pull-del',
+        roomId: 'room-1',
+        syncStatus: SyncStatus.synced,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(booking);
+      fakeApi.bookings[booking.id] = booking.toCloudMap()..['id'] = booking.id;
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var intercepted = false;
+      fakeApi.onRequest = (req) async {
+        if (!intercepted && req.url.path.endsWith('/bookings')) {
+          intercepted = true;
+          started.complete();
+          await gate.future;
+        }
+        return null;
+      };
+
+      final pullFuture = syncManager.syncFromCloud();
+      await started.future;
+
+      await localDb.deleteBooking('b-pull-del');
+      fakeApi.bookings.remove('b-pull-del');
+      gate.complete();
+      await pullFuture;
+
+      expect(await localDb.getBookingById('b-pull-del'), isNull);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      expect(await localDb.getBookingById('b-pull-del'), isNull);
+      expect(fakeApi.bookings.containsKey('b-pull-del'), isFalse);
+    });
+
+    test('pull does not overwrite booking edited locally during fetch',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final booking = aBooking(
+        id: 'b-pull-edit',
+        roomId: 'room-1',
+        title: 'Old Title',
+        syncStatus: SyncStatus.synced,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(booking);
+      fakeApi.bookings[booking.id] = booking.toCloudMap()..['id'] = booking.id;
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var intercepted = false;
+      fakeApi.onRequest = (req) async {
+        if (!intercepted && req.url.path.endsWith('/bookings')) {
+          intercepted = true;
+          started.complete();
+          await gate.future;
+        }
+        return null;
+      };
+
+      final pullFuture = syncManager.syncFromCloud();
+      await started.future;
+
+      final edited = booking.copyWith(
+        title: 'New Title',
+        updatedAt: testNow.add(const Duration(milliseconds: 1)),
+      );
+      await localDb.upsertBooking(edited);
+      fakeApi.bookings[booking.id] = edited.toCloudMap()..['id'] = booking.id;
+      gate.complete();
+      await pullFuture;
+
+      expect((await localDb.getBookingById('b-pull-edit'))?.title, 'New Title');
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      expect((await localDb.getBookingById('b-pull-edit'))?.title, 'New Title');
+      expect(fakeApi.bookings['b-pull-edit']?['title'], 'New Title');
+    });
+
+    test('pull does not overwrite booking created locally during fetch',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final remoteCopy = aBooking(
+        id: 'b-pull-create',
+        roomId: 'room-1',
+        title: 'Stale Remote',
+        updatedAt: testNow,
+      );
+      fakeApi.bookings[remoteCopy.id] = remoteCopy.toCloudMap()
+        ..['id'] = remoteCopy.id;
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var intercepted = false;
+      fakeApi.onRequest = (req) async {
+        if (!intercepted && req.url.path.endsWith('/bookings')) {
+          intercepted = true;
+          started.complete();
+          await gate.future;
+        }
+        return null;
+      };
+
+      final pullFuture = syncManager.syncFromCloud();
+      await started.future;
+
+      final localNew = remoteCopy.copyWith(
+        title: 'Fresh Local',
+        syncStatus: SyncStatus.synced,
+        updatedAt: testNow.add(const Duration(milliseconds: 1)),
+      );
+      await localDb.upsertBooking(localNew);
+      fakeApi.bookings[localNew.id] = localNew.toCloudMap()
+        ..['id'] = localNew.id;
+      gate.complete();
+      await pullFuture;
+
+      expect((await localDb.getBookingById('b-pull-create'))?.title,
+          'Fresh Local');
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      expect((await localDb.getBookingById('b-pull-create'))?.title,
+          'Fresh Local');
+      expect(fakeApi.bookings['b-pull-create']?['title'], 'Fresh Local');
+    });
+
+    test('refused direct delete restores booking visibility', () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final booking = aBooking(
+        id: 'b-refused-del',
+        roomId: 'room-1',
+        syncStatus: SyncStatus.synced,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(booking);
+      fakeApi.bookings[booking.id] = booking.toCloudMap()..['id'] = booking.id;
+
+      fakeApi.onRequest = (req) async {
+        if (req.method == 'DELETE') {
+          return http.Response(
+            jsonEncode({
+              'error': {'code': 'forbidden', 'message': 'Forbidden'},
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return null;
+      };
+
+      await expectLater(
+        syncManager.deleteBooking('b-refused-del'),
+        throwsA(anything),
+      );
+
+      final visible = await localDb.getBookings();
+      expect(visible.map((b) => b.id), contains('b-refused-del'));
+
+      fakeApi.onRequest = null;
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      expect((await localDb.getBookingById('b-refused-del'))?.syncStatus,
+          SyncStatus.synced);
+      expect(fakeApi.bookings.containsKey('b-refused-del'), isTrue);
+    });
+
+    test('refused background delete is sent once only and becomes visible',
+        () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final booking = aBooking(
+        id: 'b-bg-refused-del',
+        roomId: 'room-1',
+        syncStatus: SyncStatus.pendingDelete,
+        pendingOp: PendingOp.delete,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(booking);
+      fakeApi.bookings[booking.id] = booking.toCloudMap()..['id'] = booking.id;
+
+      var deleteCount = 0;
+      fakeApi.onRequest = (req) async {
+        if (req.method == 'DELETE') {
+          deleteCount++;
+          return http.Response(
+            jsonEncode({
+              'error': {'code': 'forbidden', 'message': 'Forbidden'},
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return null;
+      };
+
+      await syncManager.pushPendingChanges();
+      await syncManager.pushPendingChanges();
+      expect(deleteCount, 1);
+
+      final local = await localDb.getBookingById('b-bg-refused-del');
+      expect(local?.syncStatus, SyncStatus.failed);
+      expect((await localDb.getBookings()).map((b) => b.id),
+          contains('b-bg-refused-del'));
+
+      fakeApi.onRequest = null;
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      expect((await localDb.getBookingById('b-bg-refused-del'))?.syncStatus,
+          SyncStatus.synced);
+      expect(fakeApi.bookings.containsKey('b-bg-refused-del'), isTrue);
+    });
+
+    test('refused direct edit does not undo a newer change', () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      final booking = aBooking(
+        id: 'b-direct-edit-race',
+        roomId: 'room-1',
+        title: 'Original',
+        syncStatus: SyncStatus.synced,
+        updatedAt: testNow,
+      );
+      await localDb.upsertBooking(booking);
+      fakeApi.bookings[booking.id] = booking.toCloudMap()..['id'] = booking.id;
+
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      var failFirst = true;
+      fakeApi.onRequest = (req) async {
+        if (failFirst && req.method == 'PATCH') {
+          failFirst = false;
+          started.complete();
+          await gate.future;
+          return http.Response(
+            jsonEncode({
+              'error': {'code': 'validation_error', 'message': 'bad'},
+            }),
+            422,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return null;
+      };
+
+      final editFuture = syncManager.updateBooking(
+        booking.copyWith(title: 'First Direct Edit'),
+      );
+      await started.future;
+
+      await localDb.upsertBooking(
+        booking.copyWith(
+          title: 'Newer Local Edit',
+          syncStatus: SyncStatus.pendingUp,
+          pendingOp: PendingOp.update,
+          updatedAt: testNow.add(const Duration(milliseconds: 5)),
+        ),
+      );
+      gate.complete();
+      await expectLater(editFuture, throwsA(anything));
+
+      var local = await localDb.getBookingById('b-direct-edit-race');
+      expect(local?.title, 'Newer Local Edit');
+      expect(local?.syncStatus, SyncStatus.pendingUp);
+
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      local = await localDb.getBookingById('b-direct-edit-race');
+      expect(local?.syncStatus, SyncStatus.synced);
+      expect(local?.title, 'Newer Local Edit');
+      expect(
+          fakeApi.bookings['b-direct-edit-race']?['title'], 'Newer Local Edit');
+    });
+
+    test('two writes with fixed clock get different updatedAt', () async {
+      await localDb.upsertRoom(aRoom(id: 'room-1'));
+      fakeApi.onRequest = (_) => throw const SocketException('offline');
+      final booking = aBooking(
+        id: 'b-fixed-clock',
+        roomId: 'room-1',
+        title: 'V1',
+      );
+      await syncManager.createBooking(booking);
+      final afterCreate = await localDb.getBookingById('b-fixed-clock');
+
+      await syncManager.updateBooking(
+        afterCreate!.copyWith(title: 'V2'),
+      );
+      final afterUpdate = await localDb.getBookingById('b-fixed-clock');
+
+      expect(
+        afterUpdate!.updatedAt.isAfter(afterCreate.updatedAt),
+        isTrue,
+      );
+
+      fakeApi.onRequest = null;
+      await syncManager.pushPendingChanges();
+      await syncManager.syncFromCloud();
+      final synced = await localDb.getBookingById('b-fixed-clock');
+      expect(synced?.syncStatus, SyncStatus.synced);
+      expect(synced?.title, 'V2');
+      expect(fakeApi.bookings['b-fixed-clock']?['title'], 'V2');
+    });
   });
 }

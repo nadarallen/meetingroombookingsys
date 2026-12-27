@@ -65,6 +65,14 @@ class DatabaseSyncManager {
     await localDatabase.clear();
   }
 
+  DateTime _nextUpdatedAt(DateTime? currentUpdatedAt, {DateTime? now}) {
+    final clockNow = now ?? _clock();
+    if (currentUpdatedAt != null && !clockNow.isAfter(currentUpdatedAt)) {
+      return currentUpdatedAt.add(const Duration(milliseconds: 1));
+    }
+    return clockNow;
+  }
+
   Future<void> syncFromCloud() async {
     final session = _sessionId;
     final existingAtStart = await localDatabase.getBookings();
@@ -73,6 +81,9 @@ class DatabaseSyncManager {
         .where((b) => b.syncStatus == SyncStatus.synced)
         .map((b) => b.id)
         .toSet();
+    final updatedAtStart = {
+      for (final b in existingAtStart) b.id: b.updatedAt,
+    };
 
     final settings = await _tryFetchSettings();
     final rooms = await remoteApi.fetchRooms();
@@ -135,6 +146,7 @@ class DatabaseSyncManager {
       byId.values.toList(),
       session: session,
       syncedIdsAtStart: syncedIdsAtStart,
+      updatedAtStart: updatedAtStart,
     );
   }
 
@@ -145,6 +157,7 @@ class DatabaseSyncManager {
     List<Booking> bookings, {
     required int session,
     required Set<String> syncedIdsAtStart,
+    required Map<String, DateTime> updatedAtStart,
   }) {
     final previous = _applyQueue;
     final next = previous == null
@@ -152,12 +165,14 @@ class DatabaseSyncManager {
             bookings,
             session: session,
             syncedIdsAtStart: syncedIdsAtStart,
+            updatedAtStart: updatedAtStart,
           )
         : previous.catchError((_) {}).then(
               (_) => _mergeRemoteBookings(
                 bookings,
                 session: session,
                 syncedIdsAtStart: syncedIdsAtStart,
+                updatedAtStart: updatedAtStart,
               ),
             );
     late final Future<void> settled;
@@ -174,6 +189,7 @@ class DatabaseSyncManager {
     List<Booking> bookings, {
     required int session,
     required Set<String> syncedIdsAtStart,
+    required Map<String, DateTime> updatedAtStart,
   }) async {
     if (_disposed || session != _sessionId) return;
     final existing = await localDatabase.getBookings();
@@ -185,6 +201,14 @@ class DatabaseSyncManager {
     for (final remote in bookings) {
       remoteIds.add(remote.id);
       final local = localById[remote.id];
+      final startedWith = updatedAtStart[remote.id];
+      if (startedWith != null) {
+        if (local == null || local.updatedAt != startedWith) {
+          continue;
+        }
+      } else if (local != null) {
+        continue;
+      }
       if (local != null && local.syncStatus == SyncStatus.pendingDelete) {
         continue;
       }
@@ -223,29 +247,56 @@ class DatabaseSyncManager {
     final pendingBookings = await localDatabase.getPendingBookings();
 
     // Deletes first so freed slots are available before creates/updates.
-    for (final booking in pendingBookings.where((b) =>
-        b.syncStatus == SyncStatus.pendingDelete ||
-        b.pendingOp == PendingOp.delete)) {
+    for (final staleBooking in pendingBookings
+        .where((b) => b.syncStatus == SyncStatus.pendingDelete)) {
       if (session != _sessionId) return;
+      final booking = await localDatabase.getBookingById(staleBooking.id);
+      if (session != _sessionId) return;
+      if (booking == null || booking.syncStatus != SyncStatus.pendingDelete) {
+        continue;
+      }
       try {
         await remoteApi.deleteBooking(booking.id);
         if (session != _sessionId) return;
-        await localDatabase.deleteBooking(booking.id);
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current != null && current.syncStatus == SyncStatus.pendingDelete) {
+          await localDatabase.deleteBooking(booking.id);
+        }
       } on ApiException catch (e) {
+        if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null || current.updatedAt != booking.updatedAt) {
+          continue;
+        }
         if (e.isTemporary || e.code == 'unauthenticated') {
-          await _recordRetryableError(booking, e.code, session: session);
+          await _recordRetryableError(current, e.code, session: session);
         } else {
-          await _markFailed(booking, e.code, session: session);
+          await _markFailed(current, e.code, session: session);
         }
       } catch (_) {
-        await _recordRetryableError(booking, 'sync_error', session: session);
+        if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null || current.updatedAt != booking.updatedAt) {
+          continue;
+        }
+        await _recordRetryableError(current, 'sync_error', session: session);
       }
     }
 
-    for (final booking in pendingBookings.where((b) =>
+    for (final staleBooking in pendingBookings.where((b) =>
         b.syncStatus == SyncStatus.pendingUp &&
         b.pendingOp != PendingOp.delete)) {
       if (session != _sessionId) return;
+      final booking = await localDatabase.getBookingById(staleBooking.id);
+      if (session != _sessionId) return;
+      if (booking == null ||
+          booking.syncStatus != SyncStatus.pendingUp ||
+          booking.pendingOp == PendingOp.delete) {
+        continue;
+      }
       try {
         final Booking saved;
         if (booking.pendingOp == PendingOp.status) {
@@ -303,6 +354,26 @@ class DatabaseSyncManager {
         }
 
         if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null) continue;
+        if (current.updatedAt != booking.updatedAt) {
+          if (current.syncStatus == SyncStatus.pendingDelete ||
+              current.pendingOp == PendingOp.delete) {
+            continue;
+          }
+          if (booking.pendingOp == PendingOp.create) {
+            await localDatabase.upsertBooking(
+              current.copyWith(
+                syncStatus: SyncStatus.pendingUp,
+                pendingOp: current.status == BookingStatus.cancelled
+                    ? PendingOp.status
+                    : PendingOp.update,
+              ),
+            );
+          }
+          continue;
+        }
         await localDatabase.upsertBooking(
           saved.copyWith(
             syncStatus: SyncStatus.synced,
@@ -312,22 +383,51 @@ class DatabaseSyncManager {
           ),
         );
       } on BookingCancelledException {
-        await _storeCancelled(booking, session: session);
+        if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null || current.updatedAt != booking.updatedAt) {
+          continue;
+        }
+        await _storeCancelled(current, session: session);
       } on BookingConflictException {
-        await _markFailed(booking, 'conflict', session: session);
+        if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null || current.updatedAt != booking.updatedAt) {
+          continue;
+        }
+        await _markFailed(current, 'conflict', session: session);
       } on BookingValidationException catch (e) {
-        await _markFailed(booking, e.message, session: session);
+        if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null || current.updatedAt != booking.updatedAt) {
+          continue;
+        }
+        await _markFailed(current, e.message, session: session);
       } on ApiException catch (e) {
+        if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null || current.updatedAt != booking.updatedAt) {
+          continue;
+        }
         if (e.statusCode == 404 && booking.status == BookingStatus.cancelled) {
-          if (session != _sessionId) return;
           await localDatabase.deleteBooking(booking.id);
         } else if (e.isTemporary || e.code == 'unauthenticated') {
-          await _recordRetryableError(booking, e.code, session: session);
+          await _recordRetryableError(current, e.code, session: session);
         } else {
-          await _markFailed(booking, e.code, session: session);
+          await _markFailed(current, e.code, session: session);
         }
       } catch (_) {
-        await _recordRetryableError(booking, 'sync_error', session: session);
+        if (session != _sessionId) return;
+        final current = await localDatabase.getBookingById(booking.id);
+        if (session != _sessionId) return;
+        if (current == null || current.updatedAt != booking.updatedAt) {
+          continue;
+        }
+        await _recordRetryableError(current, 'sync_error', session: session);
       }
     }
   }
@@ -381,6 +481,7 @@ class DatabaseSyncManager {
     await localDatabase.upsertBooking(
       booking.copyWith(
         syncStatus: SyncStatus.failed,
+        clearPendingOp: true,
         syncAttempts: booking.syncAttempts + 1,
         lastSyncError: code,
       ),
@@ -459,7 +560,7 @@ class DatabaseSyncManager {
       throw BookingConflictException(roomAlreadyBookedMessage);
     }
 
-    final now = _clock();
+    final now = _nextUpdatedAt(null);
     final pending = booking.copyWith(
       status: BookingStatus.pending,
       syncStatus: SyncStatus.pendingUp,
@@ -499,18 +600,30 @@ class DatabaseSyncManager {
       );
     } on BookingConflictException {
       if (_disposed || session != _sessionId) return;
-      await localDatabase.deleteBooking(booking.id);
+      final current = await localDatabase.getBookingById(booking.id);
+      if (_disposed || session != _sessionId) return;
+      if (current != null && current.updatedAt == pending.updatedAt) {
+        await localDatabase.deleteBooking(booking.id);
+      }
       rethrow;
     } on BookingValidationException {
       if (_disposed || session != _sessionId) return;
-      await localDatabase.deleteBooking(booking.id);
+      final current = await localDatabase.getBookingById(booking.id);
+      if (_disposed || session != _sessionId) return;
+      if (current != null && current.updatedAt == pending.updatedAt) {
+        await localDatabase.deleteBooking(booking.id);
+      }
       rethrow;
     } on ApiException catch (e) {
       if (_disposed || session != _sessionId) return;
       if (e.isTemporary || e.code == 'unauthenticated') {
         return;
       }
-      await localDatabase.deleteBooking(booking.id);
+      final current = await localDatabase.getBookingById(booking.id);
+      if (_disposed || session != _sessionId) return;
+      if (current != null && current.updatedAt == pending.updatedAt) {
+        await localDatabase.deleteBooking(booking.id);
+      }
       rethrow;
     }
   }
@@ -553,7 +666,7 @@ class DatabaseSyncManager {
     final isOfflineCreate = existing != null &&
         existing.syncStatus == SyncStatus.pendingUp &&
         existing.pendingOp == PendingOp.create;
-    final now = _clock();
+    final now = _nextUpdatedAt(existing?.updatedAt);
     final pending = booking.copyWith(
       syncStatus: SyncStatus.pendingUp,
       pendingOp: isOfflineCreate ? PendingOp.create : PendingOp.update,
@@ -589,17 +702,29 @@ class DatabaseSyncManager {
       );
     } on BookingCancelledException {
       if (_disposed || session != _sessionId) return;
-      await _storeCancelled(booking, session: session);
+      final current = await localDatabase.getBookingById(booking.id);
+      if (_disposed || session != _sessionId) return;
+      if (current != null && current.updatedAt == pending.updatedAt) {
+        await _storeCancelled(current, session: session);
+      }
       rethrow;
     } on BookingConflictException {
       if (_disposed || session != _sessionId) return;
-      if (existing != null) {
+      final current = await localDatabase.getBookingById(booking.id);
+      if (_disposed || session != _sessionId) return;
+      if (existing != null &&
+          current != null &&
+          current.updatedAt == pending.updatedAt) {
         await localDatabase.upsertBooking(existing);
       }
       rethrow;
     } on BookingValidationException {
       if (_disposed || session != _sessionId) return;
-      if (existing != null) {
+      final current = await localDatabase.getBookingById(booking.id);
+      if (_disposed || session != _sessionId) return;
+      if (existing != null &&
+          current != null &&
+          current.updatedAt == pending.updatedAt) {
         await localDatabase.upsertBooking(existing);
       }
       rethrow;
@@ -608,7 +733,11 @@ class DatabaseSyncManager {
       if (e.isTemporary || e.code == 'unauthenticated') {
         return;
       }
-      if (existing != null) {
+      final current = await localDatabase.getBookingById(booking.id);
+      if (_disposed || session != _sessionId) return;
+      if (existing != null &&
+          current != null &&
+          current.updatedAt == pending.updatedAt) {
         await localDatabase.upsertBooking(existing);
       }
       rethrow;
@@ -624,7 +753,7 @@ class DatabaseSyncManager {
     final session = _sessionId;
     final existing = await localDatabase.getBookingById(bookingId);
     if (_disposed || session != _sessionId) return;
-    final now = updatedAt ?? _clock();
+    final now = _nextUpdatedAt(existing?.updatedAt, now: updatedAt);
 
     if (existing != null &&
         existing.syncStatus == SyncStatus.pendingUp &&
@@ -718,20 +847,33 @@ class DatabaseSyncManager {
       rethrow;
     } on BookingValidationException {
       if (_disposed || session != _sessionId) return;
-      if (existing != null) {
+      final current = await localDatabase.getBookingById(bookingId);
+      if (_disposed || session != _sessionId) return;
+      if (existing != null &&
+          pending != null &&
+          current != null &&
+          current.updatedAt == pending.updatedAt) {
         await localDatabase.upsertBooking(existing);
       }
       rethrow;
     } on ApiException catch (e) {
       if (_disposed || session != _sessionId) return;
+      final current = await localDatabase.getBookingById(bookingId);
+      if (_disposed || session != _sessionId) return;
       if (e.statusCode == 404 && status == BookingStatus.cancelled) {
-        await localDatabase.deleteBooking(bookingId);
+        if (pending == null ||
+            (current != null && current.updatedAt == pending.updatedAt)) {
+          await localDatabase.deleteBooking(bookingId);
+        }
         return;
       }
       if (e.isTemporary || e.code == 'unauthenticated') {
         return;
       }
-      if (existing != null) {
+      if (existing != null &&
+          pending != null &&
+          current != null &&
+          current.updatedAt == pending.updatedAt) {
         await localDatabase.upsertBooking(existing);
       }
       rethrow;
@@ -743,7 +885,7 @@ class DatabaseSyncManager {
     final existing = await localDatabase.getBookingById(bookingId);
     if (_disposed || session != _sessionId) return;
     if (existing == null) return;
-    final clockNow = now ?? _clock();
+    final clockNow = _nextUpdatedAt(existing.updatedAt, now: now);
 
     final isOfflineCreate = existing.syncStatus == SyncStatus.pendingUp &&
         existing.pendingOp == PendingOp.create;
@@ -801,14 +943,22 @@ class DatabaseSyncManager {
       rethrow;
     } on BookingValidationException {
       if (_disposed || session != _sessionId) return;
-      await localDatabase.upsertBooking(existing);
+      final current = await localDatabase.getBookingById(bookingId);
+      if (_disposed || session != _sessionId) return;
+      if (current != null && current.updatedAt == pending.updatedAt) {
+        await localDatabase.upsertBooking(existing);
+      }
       rethrow;
     } on ApiException catch (e) {
       if (_disposed || session != _sessionId) return;
       if (e.isTemporary || e.code == 'unauthenticated') {
         return;
       }
-      await localDatabase.upsertBooking(existing);
+      final current = await localDatabase.getBookingById(bookingId);
+      if (_disposed || session != _sessionId) return;
+      if (current != null && current.updatedAt == pending.updatedAt) {
+        await localDatabase.upsertBooking(existing);
+      }
       rethrow;
     }
   }
@@ -817,6 +967,7 @@ class DatabaseSyncManager {
     final session = _sessionId;
     final existing = await localDatabase.getBookingById(id);
     if (_disposed || session != _sessionId) return;
+    DateTime? pendingUpdatedAt;
     if (existing != null) {
       if (existing.syncStatus == SyncStatus.pendingUp &&
           existing.pendingOp == PendingOp.create &&
@@ -824,12 +975,13 @@ class DatabaseSyncManager {
         await localDatabase.deleteBooking(id);
         return;
       }
+      pendingUpdatedAt = _nextUpdatedAt(existing.updatedAt);
       await localDatabase.upsertBooking(
         existing.copyWith(
           syncStatus: SyncStatus.pendingDelete,
           pendingOp: PendingOp.delete,
           syncAttempts: existing.syncAttempts + 1,
-          updatedAt: _clock(),
+          updatedAt: pendingUpdatedAt,
           clearLastSyncError: true,
         ),
       );
@@ -839,11 +991,22 @@ class DatabaseSyncManager {
     try {
       await remoteApi.deleteBooking(id);
       if (_disposed || session != _sessionId) return;
-      await localDatabase.deleteBooking(id);
+      final current = await localDatabase.getBookingById(id);
+      if (_disposed || session != _sessionId) return;
+      if (current != null && current.syncStatus == SyncStatus.pendingDelete) {
+        await localDatabase.deleteBooking(id);
+      }
     } on ApiException catch (e) {
       if (_disposed || session != _sessionId) return;
       if (e.isTemporary || e.code == 'unauthenticated') {
         return;
+      }
+      if (existing != null) {
+        final current = await localDatabase.getBookingById(id);
+        if (_disposed || session != _sessionId) return;
+        if (current != null && current.updatedAt == pendingUpdatedAt) {
+          await localDatabase.upsertBooking(existing);
+        }
       }
       rethrow;
     }
