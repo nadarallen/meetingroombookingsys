@@ -1,3 +1,5 @@
+> **Historical note:** This document describes the earlier Firebase/Firestore architecture. The app now uses its own HTTP API (`server/`) with PostgreSQL 17 and a local SQLite outbox.
+
 # Dual Database Architecture
 
 This application now persists data in both a local SQLite store and Firebase

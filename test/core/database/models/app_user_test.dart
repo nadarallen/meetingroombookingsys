@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/models/app_user.dart';
 
@@ -82,11 +81,11 @@ void main() {
     });
   });
 
-  test('fromCloudMap keeps dates stored as Firestore Timestamps', () {
+  test('fromCloudMap keeps dates stored as ISO-8601 strings', () {
     final created = DateTime.utc(2030, 1, 2, 3, 4);
     final cloud = anAppUser().toCloudMap()
-      ..['createdAt'] = Timestamp.fromDate(created)
-      ..['updatedAt'] = Timestamp.fromDate(created);
+      ..['createdAt'] = created.toIso8601String()
+      ..['updatedAt'] = created.toIso8601String();
     final user = AppUser.fromCloudMap('u-ts', cloud);
     expect(user.createdAt.toUtc(), created);
     expect(user.updatedAt.toUtc(), created);

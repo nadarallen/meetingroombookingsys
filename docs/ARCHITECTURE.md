@@ -6,10 +6,10 @@ The original feature-level description stays in the root `ARCHITECTURE.md` (do n
 ## 1. As-is (read 2026-12-16, commit `c36a859`)
 
 ```
-main.dart ─ Firebase.initializeApp ─ NotificationService (FCM + local)
+main.dart ─ NotificationService (local notifications; booking reminders are not sent yet)
    │
    └─ MultiProvider: ThemeNotifier, AuthViewModel(AuthRepositoryImpl(AuthRemoteDataSource)),
-                     DatabaseSyncManager(LocalDatabase.instance, FirestoreService), StorageService, AiChatService
+                     DatabaseSyncManager(LocalDatabase.instance, ApiClient), StorageService, AiChatService
         └─ MaterialApp.router(AppRouter: splash → /auth/* → / (home, rooms, bookings, profile, chat, admin))
 
 Data: LocalDatabase (sqflite; sqflite_common_ffi on Linux/Windows; schema v5)  ⇄  DatabaseSyncManager  ⇄  FirestoreService (cloud_firestore)
@@ -25,7 +25,7 @@ Firebase project: meetingroombookingsys-18d78 (Firestore asia-south1); functions
 | `AuthRepositoryImpl(AuthRemoteDataSource)` | check whether `AuthRemoteDataSource` accepts `FirebaseAuth`/`FirebaseFirestore`. If not, add optional params (additive). | `firebase_auth_mocks` + `fake_cloud_firestore` |
 | `AuthViewModel(repo, prefs)`, `BookingViewModel(...)`, `RoomListViewModel(...)`, `ThemeNotifier(prefs)` | injectable | fakes, `SharedPreferences.setMockInitialValues` |
 | `AiChatService({http.Client? client})`, `DirectionsApiService({apiKey, client})` | injectable | `package:http/testing.dart` `MockClient` (part of `http`, so no new dependency) |
-| `NotificationService.instance` (FCM) | singleton, platform-bound | not unit-tested; keep it out of the widget trees under test |
+| `NotificationService.instance` (local) | singleton, platform-bound | not unit-tested; keep it out of the widget trees under test (booking reminders are not sent yet) |
 | Pages | read providers | widget tests with fakes provided through `MultiProvider` (the existing `test/widget_test.dart` pattern) |
 
 Baseline on Flutter 3.47.4 (scratch clone, 2026-12-16):
@@ -105,7 +105,7 @@ Method:
 | F3 | Billing exposure. Cloud Functions deploys require the Blaze plan, but `functions/src/index.ts` exports nothing. | Medium (cost), UNVERIFIED | `firebase.json` declares two functions codebases | U-3: check the plan in the console. If it's Blaze, set a budget alert, or downgrade to Spark (nothing needs Blaze). |
 | F4 | AI keys are passed via `--dart-define` (`ai_config.dart`), which embeds them in the compiled app. `setup_api_keys.md` also suggests hard-coding them ("Method 2"). | Medium, if ever used for a release | `lib/core/config/ai_config.dart`, `setup_api_keys.md` | CI-6 (never pass them in CI), DOC-6 (warning banner), README limitation. The release APK ships with the chat in its "not configured" state. |
 | F5 | The Maps key is a placeholder in `AndroidManifest.xml`. The Maps SDK needs a Cloud billing account, which conflicts with free-tier-only. | Info | `AndroidManifest.xml:35` | D5 (default: no Maps key in the release; the README says the map needs your own restricted key). |
-| F6 | The FCM token is `debugPrint`-ed, and the broadcast logs user emails (`notification_service.dart:36`, `broadcast_notification_page.dart`). | Low (debug builds only print to logcat) | code | Note it in SECURITY.md. The fix is out of scope unless D2 widens. |
+| F6 | The FCM token was `debugPrint`-ed, and the broadcast logged user emails (`notification_service.dart`, `broadcast_notification_page.dart`). | Low (debug builds only print to logcat) | code | Solved in M7-08: FCM was removed and `BroadcastNotificationPage` no longer logs user emails. |
 | F7 | `storage.rules` deny everything (good). Storage features will fail until the rules are designed. | Info | `storage.rules` | Note it in the limitations. |
 
 Nothing that needs a history rewrite was found: no service-account JSON, private keys, keystores, `sk-` keys or `.env` files.
@@ -145,3 +145,13 @@ SyncCoordinator (sign-in, app resume, backoff timer, logout clear)
 - **Double-booking prevention:** a booking is accepted only if its room's day document changes by exactly the booking's slots in the same commit and those slots were free. A day document can't change without its booking and can't be deleted. This holds for modified clients and for admins.
 - **Confirmation modes & transitions:** `settings/app` is admin-writable; in `approval` mode, non-admins can only create `pending` bookings and cannot self-confirm or reject. Terminal statuses (`rejected`, `cancelled`, `completed`, `noShow`) cannot be reopened.
 - **User roles & deactivation:** `users/{uid}.role` and `isActive` remain admin-writable only; deactivated users (`isActive == false` or `active == false`) are blocked from creating, updating or deleting bookings and writing day documents.
+
+
+## Current Architecture (M7: HTTP API & PostgreSQL)
+
+- **App (`lib/`):** Flutter + Provider view models + local SQLite cache and outbox (`LocalDatabase`, `DatabaseSyncManager`, `SyncCoordinator`).
+- **Outbox & Sync:** Mutations are queued in SQLite and flushed to the HTTP API; `ApiClient` handles JWT access/refresh tokens.
+- **API (`server/`):** Fastify 5, TypeBox schemas, `pg` with parameterized SQL (`$1`), no ORM.
+- **Database:** PostgreSQL 17 with an exclusion constraint preventing overlapping room bookings.
+- **Background Job:** Periodic no-show / expiry job in `server/`.
+- **Photos & Notifications:** Room photos are compressed client-side to ≤ 2 MB and uploaded via `PUT /rooms/{id}/image`. Notifications are local-only (`flutter_local_notifications`); FCM has been removed.

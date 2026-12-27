@@ -107,26 +107,6 @@ class RoomListViewModel extends ChangeNotifier {
       final trimmedUrl = (imageUrl != null && imageUrl.trim().isNotEmpty)
           ? imageUrl.trim()
           : null;
-      String? finalImageUrl = trimmedUrl;
-
-      if (imageBytes != null && imageBytes.isNotEmpty) {
-        try {
-          finalImageUrl = await _storageService.uploadRoomImage(
-            roomId: roomId,
-            bytes: imageBytes,
-            fileName: imageFileName ?? '$roomId.jpg',
-          );
-        } catch (e) {
-          debugPrint('Error uploading room image: $e');
-          if (trimmedUrl != null) {
-            finalImageUrl = trimmedUrl;
-            debugPrint(
-                'Falling back to user-provided image URL for room $roomId.');
-          } else {
-            return 'Unable to upload image. Check your connection or storage permissions.';
-          }
-        }
-      }
 
       final room = Room(
         id: roomId,
@@ -134,7 +114,7 @@ class RoomListViewModel extends ChangeNotifier {
         capacity: capacity,
         location: location.trim(),
         description: description?.trim(),
-        imageUrl: finalImageUrl,
+        imageUrl: trimmedUrl,
         latitude: latitude,
         longitude: longitude,
       );
@@ -143,6 +123,32 @@ class RoomListViewModel extends ChangeNotifier {
 
       await _syncManager.upsertRoom(room);
       debugPrint('Room saved to database');
+
+      if (imageBytes != null && imageBytes.isNotEmpty) {
+        try {
+          final uploadedUrl = await _storageService.uploadRoomImage(
+            roomId: roomId,
+            bytes: imageBytes,
+            fileName: imageFileName ?? '$roomId.jpg',
+          );
+          await _syncManager.upsertRoom(
+            Room(
+              id: room.id,
+              name: room.name,
+              capacity: room.capacity,
+              location: room.location,
+              description: room.description,
+              imageUrl: uploadedUrl,
+              latitude: room.latitude,
+              longitude: room.longitude,
+            ),
+          );
+        } catch (e) {
+          debugPrint('Error uploading room image: $e');
+          await load();
+          return 'Room saved, but the photo failed to upload. Please try again.';
+        }
+      }
 
       // Reload rooms from database to ensure consistency
       await load();
@@ -188,19 +194,6 @@ class RoomListViewModel extends ChangeNotifier {
       final trimmedUrl = (imageUrl != null && imageUrl.trim().isNotEmpty)
           ? imageUrl.trim()
           : null;
-      String? finalImageUrl = trimmedUrl;
-
-      if (imageBytes != null && imageBytes.isNotEmpty) {
-        try {
-          finalImageUrl = await _storageService.uploadRoomImage(
-            roomId: roomId,
-            bytes: imageBytes,
-            fileName: imageFileName ?? '$roomId.jpg',
-          );
-        } catch (e) {
-          debugPrint('Error uploading room image: $e');
-        }
-      }
 
       final room = Room(
         id: roomId,
@@ -208,7 +201,7 @@ class RoomListViewModel extends ChangeNotifier {
         capacity: capacity,
         location: location,
         description: description,
-        imageUrl: finalImageUrl,
+        imageUrl: trimmedUrl,
         latitude: latitude,
         longitude: longitude,
         isActive: true,
@@ -219,6 +212,34 @@ class RoomListViewModel extends ChangeNotifier {
 
       await _syncManager.upsertRoom(room);
       debugPrint('Room updated in database');
+
+      if (imageBytes != null && imageBytes.isNotEmpty) {
+        try {
+          final uploadedUrl = await _storageService.uploadRoomImage(
+            roomId: roomId,
+            bytes: imageBytes,
+            fileName: imageFileName ?? '$roomId.jpg',
+          );
+          await _syncManager.upsertRoom(
+            Room(
+              id: room.id,
+              name: room.name,
+              capacity: room.capacity,
+              location: room.location,
+              description: room.description,
+              imageUrl: uploadedUrl,
+              latitude: room.latitude,
+              longitude: room.longitude,
+              isActive: true,
+              updatedAt: DateTime.now(),
+            ),
+          );
+        } catch (e) {
+          debugPrint('Error uploading room image: $e');
+          await load();
+          return 'Room saved, but the photo failed to upload. Please try again.';
+        }
+      }
 
       // Reload rooms from database to ensure consistency
       await load();

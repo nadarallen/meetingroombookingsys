@@ -4,11 +4,11 @@ Notes for explaining this code base in an interview. They describe what the code
 
 ## 1. System tour
 
-A Flutter app (Dart 3.13, Flutter 3.47.9) using Provider for dependency wiring, `go_router` for navigation, Firebase Authentication and Firestore for the cloud, and `sqflite` for the local cache.
+A Flutter app (Dart 3.13, Flutter 3.47.9) using Provider for dependency wiring, `go_router` for navigation, a Fastify/PostgreSQL HTTP API for the cloud, and `sqflite` for the local cache.
 
 | Area | Where | What it does |
 |---|---|---|
-| Start-up | `lib/main.dart` | Initialises Firebase and notifications, builds services, tries one sync, provides everything |
+| Start-up | `lib/main.dart` | Initialises local notifications (booking reminders are not sent yet), builds services, tries one sync, provides everything |
 | Routing | `lib/core/routing/app_router.dart` | Redirects by auth state; keeps non-admins out of `/admin` |
 | Data | `lib/core/database/` | `LocalDatabase`, `FirestoreService`, `DatabaseSyncManager`, models |
 | Auth | `lib/features/auth/` | Data source, repository, view model, pages |
@@ -134,3 +134,9 @@ Two caveats: the fix is live only after `firebase deploy --only firestore:rules`
 - **App Check** to make calls from other clients harder. Play Integrity assumes Play distribution, so sideloaded builds need thought. It complements rules and does not replace them.
 - **Riverpod migration.** It gives compile-time safety and easier overrides, but means rewriting working wiring and tests. I would do it only if state sharing became a real problem.
 - **Pagination** and date filters: the app currently reads whole collections, which costs reads as data grows.
+
+
+## M7 Notes (Own Backend)
+
+- Replaced Firebase Auth, Cloud Firestore, Firebase Storage, and FCM with a Fastify 5 + PostgreSQL 17 backend (`server/`) and local SQLite outbox.
+- Limitations: no email delivery, no push notifications, no realtime updates, not deployed, refresh token in app-private storage, existing Firebase accounts/bookings are not migrated, not tested on a physical phone.

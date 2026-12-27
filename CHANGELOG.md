@@ -52,3 +52,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `NotificationService` logs the FCM token and `BroadcastNotificationPage` logs user email addresses via `debugPrint`, which remains active in release builds (`SECURITY.md` F6).
 - Hardened `firestore.rules` in this repository take effect in production only once deployed to Firebase.
 - `functions/` and `meetingroombookingsys/` remain unmodified template scaffolds.
+
+
+## [M7] - 2026-12-27
+
+### Changed
+- Removed Firebase (`firebase_core`, `firebase_messaging`, `firebase_storage`, `cloud_firestore`), Google services Gradle plugin, `google-services.json`, and Firestore rules/tests.
+- `NotificationService` now uses local notifications only and reads upcoming bookings from `LocalDatabase`.
+- `StorageService` now compresses room photos to ≤ 2 MB and uploads them to `PUT /rooms/{id}/image` via `ApiClient` after saving the room.
+- Updated Android manifests (`INTERNET`, `POST_NOTIFICATIONS`, `allowBackup="false"`, cleartext HTTP in debug only) and CI/release workflows (`API_BASE_URL` / `MRBS_API_BASE_URL`).

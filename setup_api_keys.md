@@ -53,3 +53,8 @@ The app will show an error message if the API key is missing or invalid. Look fo
 # Replace with your actual key
 flutter run --dart-define=GEMINI_API_KEY=AIzaSyA...your_key_here
 ```
+
+
+## Current Backend Configuration (M7)
+
+- Firebase is no longer used. Configure `API_BASE_URL` via `--dart-define=API_BASE_URL=...` (HTTPS required for release builds).

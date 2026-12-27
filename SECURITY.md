@@ -32,5 +32,13 @@ Findings from the security review (`docs/ARCHITECTURE.md` §5):
 | F3 | `firebase.json` declares two Cloud Functions codebases (`functions/` and `meetingroombookingsys/`), though neither exports deployed functions | Medium (cost) | Verify Firebase project billing plan (stay on Spark free tier or configure a Blaze budget alert) | maintainer |
 | F4 | AI keys via `--dart-define` or hard-coding (`setup_api_keys.md` Method 2) are embedded in compiled binaries | Medium (if used in release) | Mitigated: warning banner added to `setup_api_keys.md`; release builds ship without AI keys; CI hygiene check planned | maintainer |
 | F5 | Google Maps API key is a placeholder in `AndroidManifest.xml` | Info | Accepted: release builds ship without a Maps key to avoid billing-account requirements | maintainer |
-| F6 | `NotificationService` logs the FCM token via `debugPrint`, and `BroadcastNotificationPage` logs user emails via `debugPrint` | Low | Known limitation: `debugPrint` also prints in release builds (logcat); out of scope for release hardening | maintainer |
+| F6 | `NotificationService` logged the FCM token via `debugPrint`, and `BroadcastNotificationPage` logged user emails via `debugPrint` | Low | Solved in M7-08: FCM was removed and `BroadcastNotificationPage` no longer logs user emails | maintainer |
 | F7 | `storage.rules` denies all reads and writes | Info | Safe by default: storage uploads fail closed until storage rules are designed | maintainer |
+
+
+## Current Security Notes (M7)
+
+- Firebase, Firestore rules, and FCM have been removed.
+- Authentication uses JWT access tokens and refresh tokens stored in app-private `SharedPreferences`.
+- Release builds require `https://` `API_BASE_URL` (`MRBS_API_BASE_URL`); cleartext HTTP is enabled only in the Android debug manifest.
+- `android:allowBackup="false"` is set in `AndroidManifest.xml`.

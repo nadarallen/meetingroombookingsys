@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -87,6 +88,64 @@ class ApiClient {
     bool authenticated = true,
   }) {
     return _request('PUT', path, body: body, authenticated: authenticated);
+  }
+
+  Future<Map<String, dynamic>?> putBytes(
+    String path, {
+    required Uint8List bytes,
+    required String contentType,
+    bool authenticated = true,
+    bool isRetry = false,
+  }) async {
+    if (authenticated) {
+      await _ensureFreshToken();
+    }
+
+    final normalizedPath = path.startsWith('/') ? path : '/$path';
+    final uri = Uri.parse('$_baseUrl/v1$normalizedPath');
+    final headers = <String, String>{
+      'Content-Type': contentType,
+      'Accept': 'application/json',
+    };
+    final token = authenticated ? _sessionStore.accessToken : null;
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+
+    final response = await _httpClient
+        .put(uri, headers: headers, body: bytes)
+        .timeout(const Duration(seconds: 30));
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isEmpty) {
+        return null;
+      }
+      return _decodeJsonMap(response.body, response.statusCode);
+    }
+
+    final apiError = _parseError(response);
+
+    if (authenticated &&
+        !isRetry &&
+        apiError.statusCode == 401 &&
+        apiError.code == 'token_expired') {
+      await _refreshSession();
+      return putBytes(
+        path,
+        bytes: bytes,
+        contentType: contentType,
+        authenticated: true,
+        isRetry: true,
+      );
+    }
+
+    if (authenticated &&
+        (apiError.code == 'account_disabled' ||
+            apiError.code == 'invalid_refresh_token')) {
+      await _sessionStore.clear();
+    }
+
+    throw apiError;
   }
 
   Future<Map<String, dynamic>?> delete(

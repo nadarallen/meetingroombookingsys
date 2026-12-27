@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 
@@ -27,7 +26,7 @@ void main() {
       );
     });
 
-    test('toCloudMap and fromCloudMap round-trip with Firestore Timestamp', () {
+    test('toCloudMap and fromCloudMap round-trip with ISO-8601 timestamp', () {
       final updatedAt = DateTime.utc(2026, 7, 1, 9, 0);
       final original = AppSettings(
         businessStartHour: 7,
@@ -41,7 +40,7 @@ void main() {
       );
 
       final cloud = original.toCloudMap()
-        ..['updatedAt'] = Timestamp.fromDate(updatedAt);
+        ..['updatedAt'] = updatedAt.toIso8601String();
       final restored = AppSettings.fromCloudMap(cloud);
 
       expect(restored.businessStartHour, 7);

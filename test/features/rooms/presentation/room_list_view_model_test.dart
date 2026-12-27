@@ -94,7 +94,7 @@ void main() {
       );
       expect(
         uploadError,
-        'Unable to upload image. Check your connection or storage permissions.',
+        'Room saved, but the photo failed to upload. Please try again.',
       );
 
       // Concurrent creation guard while an upsert is in flight.

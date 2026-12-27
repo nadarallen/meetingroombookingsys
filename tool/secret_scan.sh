@@ -5,13 +5,9 @@ found=0
 
 scan_files() {
   local pattern="$1"
-  local exclude_google_services="${2:-false}"
   local files=()
 
   while IFS= read -r -d '' file; do
-    if [[ "$exclude_google_services" == "true" && "$file" == "android/app/google-services.json" ]]; then
-      continue
-    fi
     files+=("$file")
   done < <(git ls-files -z)
 

@@ -36,13 +36,6 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Set up Node 22
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: firestore-tests/package-lock.json
-
       - name: Install dependencies
         run: flutter pub get
 
@@ -73,10 +66,6 @@ jobs:
             --include lib/shared/services/ai \
             --include lib/features/maps/services
           dart run tool/coverage_gate.dart coverage/lcov.info --min 30
-
-      - name: Run Firestore rules tests
-        working-directory: firestore-tests
-        run: npm ci && npm test
 
       - name: Check no AI or Maps dart-defines
         run: bash tool/check_no_ai_defines.sh
@@ -129,13 +118,30 @@ jobs:
           MRBS_KEYSTORE_BASE64: ${{ secrets.MRBS_KEYSTORE_BASE64 }}
         run: printf '%s' "$MRBS_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.jks"
 
+      - name: Validate API base URL
+        env:
+          MRBS_API_BASE_URL: ${{ vars.MRBS_API_BASE_URL }}
+        run: |
+          if [ -z "$MRBS_API_BASE_URL" ]; then
+            echo "ERROR: Repository variable MRBS_API_BASE_URL is not set." >&2
+            exit 1
+          fi
+          case "$MRBS_API_BASE_URL" in
+            https://*) ;;
+            *)
+              echo "ERROR: MRBS_API_BASE_URL must start with https:// (got: $MRBS_API_BASE_URL)" >&2
+              exit 1
+              ;;
+          esac
+
       - name: Build signed release APK
         env:
+          MRBS_API_BASE_URL: ${{ vars.MRBS_API_BASE_URL }}
           MRBS_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           MRBS_KEYSTORE_PASSWORD: ${{ secrets.MRBS_KEYSTORE_PASSWORD }}
           MRBS_KEY_ALIAS: ${{ secrets.MRBS_KEY_ALIAS }}
           MRBS_KEY_PASSWORD: ${{ secrets.MRBS_KEY_PASSWORD }}
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=API_BASE_URL="$MRBS_API_BASE_URL"
 
       - name: Delete release keystore
         if: always()

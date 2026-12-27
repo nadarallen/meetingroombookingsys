@@ -88,3 +88,9 @@ bash tool/verify_release.sh version v1.0.0 pubspec.yaml
 bash tool/test_verify_release.sh
 $ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs build/app/outputs/flutter-apk/app-release.apk
 ```
+
+
+## M7 Release Notes
+
+- Release builds require repository variable `MRBS_API_BASE_URL` starting with `https://`, passed via `--dart-define=API_BASE_URL="$MRBS_API_BASE_URL"`.
+- Firestore rules tests and `google-services.json` are removed.

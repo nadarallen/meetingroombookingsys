@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/models/room.dart';
 
@@ -52,9 +51,9 @@ void main() {
     });
 
     test(
-        'fromCloudMap parses Firestore Timestamp and missing optional fields default',
+        'fromCloudMap parses ISO-8601 timestamp and missing optional fields default',
         () {
-      final ts = Timestamp.fromDate(DateTime.utc(2026, 1, 2, 8, 0));
+      final ts = DateTime.utc(2026, 1, 2, 8, 0).toIso8601String();
       final room = Room.fromCloudMap('room-2', {
         'name': 'Focus Pod',
         'capacity': 4,

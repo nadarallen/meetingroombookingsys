@@ -1,4 +1,3 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
@@ -28,7 +27,6 @@ Future<void> main() async {
     return;
   }
 
-  await Firebase.initializeApp();
   await NotificationService.instance.initialize();
   final prefs = await SharedPreferences.getInstance();
 
@@ -41,7 +39,7 @@ Future<void> main() async {
   final authRepository = AuthRepositoryImpl(apiClient, sessionStore);
   final localDatabase = LocalDatabase.instance;
   final remoteApi = RemoteApi(apiClient);
-  final storageService = StorageService();
+  final storageService = StorageService(apiClient: apiClient);
   final aiChatService = AiChatService();
   late final AuthViewModel authViewModel;
   final syncManager = DatabaseSyncManager(

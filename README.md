@@ -4,8 +4,30 @@
 [![Latest release](https://img.shields.io/github/v/release/nadarallen/meetingroombookingsys)](https://github.com/nadarallen/meetingroombookingsys/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A Flutter app for finding and booking meeting rooms, backed by Firebase Authentication and Firestore with a local SQLite cache.
+A Flutter app for finding and booking meeting rooms, backed by a Fastify/PostgreSQL HTTP API (`server/`) with a local SQLite cache and outbox.
 It is a portfolio and learning project: read [Limitations](#limitations) before relying on it.
+
+## Architecture (current)
+
+```
+Flutter App (Provider + SQLite cache/outbox)
+   │  HTTPS + JWT (refresh token in app-private storage)
+   ▼
+Fastify 5 API (server/, TypeBox, pg) ──▶ PostgreSQL 17 (exclusion constraint on bookings)
+                                    └──▶ Background no-show / expiry job
+```
+
+## Running app and server together
+
+1. Start PostgreSQL 17 and run the server in `server/` (`npm run dev` with `DATABASE_URL` and `JWT_SECRET` set).
+2. Run the Flutter app pointing at the server: `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000` (Android emulator) or `https://...` for release builds.
+
+## Limitations (current)
+
+- No email delivery, no push notifications (FCM removed; booking reminders are not sent yet), and no realtime updates.
+- Not deployed to production; refresh token is stored in app-private `SharedPreferences`.
+- Existing Firebase accounts and bookings are not migrated.
+- Not tested on a physical phone.
 
 ## Screenshots
 
@@ -133,7 +155,7 @@ Overview
 
 Structure
 - `lib/core`: routing, theme, constants, shared utilities (e.g., validators).
-- `lib/shared`: reusable widgets/services (notifications, local db, Firestore helpers, storage).
+- `lib/shared`: reusable widgets/services (notifications, local db, storage).
 - `lib/features`: feature verticals (auth, rooms, bookings, home, splash) with domain + data + presentation layers.
 
 Getting Started

@@ -1,8 +1,8 @@
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../core/database/local_database.dart';
 import '../../core/database/models/booking.dart';
 
 class NotificationService {
@@ -10,10 +10,6 @@ class NotificationService {
   static final instance = NotificationService._();
 
   final _plugin = FlutterLocalNotificationsPlugin();
-  final _messaging = FirebaseMessaging.instance;
-  String? _fcmToken;
-
-  String? get fcmToken => _fcmToken;
 
   Future<void> initialize() async {
     // Initialize local notifications
@@ -21,55 +17,6 @@ class NotificationService {
     const ios = DarwinInitializationSettings();
     const settings = InitializationSettings(android: android, iOS: ios);
     await _plugin.initialize(settings);
-
-    // Request permission for FCM
-    await _messaging.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
-
-    // Get FCM token
-    _fcmToken = await _messaging.getToken();
-    debugPrint('FCM Token: $_fcmToken');
-
-    // Listen for token refresh
-    _messaging.onTokenRefresh.listen((newToken) {
-      _fcmToken = newToken;
-    });
-
-    // Configure foreground notifications
-    FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
-
-    // Configure background message handler
-    FirebaseMessaging.onBackgroundMessage(_backgroundMessageHandler);
-
-    // Handle notification taps
-    _setupNotificationTapHandling();
-  }
-
-  void _handleForegroundMessage(RemoteMessage message) {
-    debugPrint(
-        'Foreground notification received: ${message.notification?.title}');
-
-    // Show local notification when app is in foreground
-    final notification = message.notification;
-    if (notification != null) {
-      showNotification(
-        notification.title ?? 'Notification',
-        notification.body ?? '',
-        payload: message.data.toString(),
-      );
-    }
-  }
-
-  void _setupNotificationTapHandling() {
-    _plugin.initialize(
-      const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(),
-      ),
-    );
   }
 
   Future<void> showNotification(
@@ -135,7 +82,7 @@ class NotificationService {
       body,
       _convertToTZDateTime(scheduledDate),
       details,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
   }
 
@@ -184,18 +131,12 @@ class NotificationService {
   }
 
   Future<List<Booking>> _getUpcomingBookings() async {
-    // Get bookings from local database
-    // This is a simplified version
-    return [];
+    final now = DateTime.now();
+    final bookings = await LocalDatabase.instance.getBookings(from: now);
+    return bookings.where((b) => b.status != BookingStatus.cancelled).toList();
   }
 
   tz.TZDateTime _convertToTZDateTime(DateTime dateTime) {
     return tz.TZDateTime.from(dateTime, tz.local);
   }
-}
-
-// Background message handler (must be top-level function)
-Future<void> _backgroundMessageHandler(RemoteMessage message) async {
-  debugPrint(
-      'Background notification received: ${message.notification?.title}');
 }

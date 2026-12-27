@@ -515,7 +515,7 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 - Behaviour: the sync manager uses the API instead of Firestore and keeps the outbox. Pull by request only: sign-in, resume, screen open, pull to refresh, after a change.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 
-### [ ] M7-08 App: remove Firebase
+### [x] M7-08 App: remove Firebase
 - Behaviour: photos through the API, notifications without FCM, no Firebase packages, Gradle plugin or rules job in CI; documents updated.
 - Acceptance: `A-ALL`.
 - **Exit gate M7:** independent review in `docs/progress/reviews/m7.md`, and the coordinator runs the app's API client against the real server. **STOP.**

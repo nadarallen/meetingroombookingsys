@@ -272,7 +272,7 @@ class LocalDatabase {
       _Migration(
         targetVersion: 7,
         run: (database) async {
-          // Wipe cached Firebase data once when moving to the HTTP API.
+          // Wipe data cached from the old backend once when moving to the HTTP API.
           await database.delete(_bookingsTable);
           await database.delete(_roomsTable);
           await database.delete(_amenitiesTable);

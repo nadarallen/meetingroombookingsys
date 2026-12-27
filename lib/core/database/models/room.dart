@@ -172,17 +172,6 @@ class Room {
   static DateTime _parseTimestamp(dynamic value) {
     if (value == null) return DateTime.now();
 
-    // Handle Firestore Timestamp
-    if (value.runtimeType.toString().contains('Timestamp')) {
-      try {
-        // Use reflection to call toDate() method on Firestore Timestamp
-        return value.toDate() as DateTime;
-      } catch (e) {
-        // Fallback to string parsing
-        return DateTime.tryParse(value.toString())?.toLocal() ?? DateTime.now();
-      }
-    }
-
     // Handle DateTime directly
     if (value is DateTime) return value.toLocal();
 
