@@ -508,14 +508,35 @@ class _BookingRow extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         if (statusLabel != null)
-                          Text(
-                            statusLabel,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: syncFailed
-                                  ? theme.colorScheme.error
-                                  : theme.colorScheme.onSurfaceVariant,
+                          if (booking.syncStatus == db.SyncStatus.pendingUp)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.sync,
+                                  size: 14,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    statusLabel,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              statusLabel,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: syncFailed
+                                    ? theme.colorScheme.error
+                                    : theme.colorScheme.onSurfaceVariant,
+                              ),
                             ),
-                          ),
                       ],
                     ),
                   ),

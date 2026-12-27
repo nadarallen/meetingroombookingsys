@@ -37,3 +37,5 @@
 - **E (review):** Extracted `confirmAndSignOut` in `lib/features/auth/presentation/widgets/sign_out_helper.dart` and used it in both `HomePage` and `ProfilePage`.
 - **F (coordinator):** `RoomDetailPage` and `RoomFilterChips` now resolve amenity names from the local `amenities` table and omit unknown ids.
 - **G (coordinator):** `HomePage` now shows room location in the second line and only shows `"You book this room often"` when the user has booked the room at least 3 times.
+- **Finding 2 (M8-05):** `tool/readme_screenshots_test.dart` now uses `testWidgetLocalDatabase()` seeded with sample data and `_fixedNow` for Home, Rooms, Room detail, two-pane tablet Rooms, and Admin dashboard, asserting no error text or spinner before capture.
+- **Finding 3 (M8-05):** `HomePage` now uses a compact icon-only `FloatingActionButton` with tooltip and semantic label `"New booking"` when `MediaQuery.textScalerOf(context).scale(1.0) > 1.3`.

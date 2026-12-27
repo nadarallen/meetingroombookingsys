@@ -12,7 +12,6 @@ import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
-import 'package:meeting_room_booking/core/routing/app_router.dart';
 import 'package:meeting_room_booking/core/theme/app_theme.dart';
 import 'package:meeting_room_booking/core/theme/theme_notifier.dart';
 import 'package:meeting_room_booking/features/admin/presentation/pages/admin_dashboard_page.dart';
@@ -21,6 +20,7 @@ import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_
 import 'package:meeting_room_booking/features/bookings/presentation/pages/booking_list_page.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/pages/new_booking_page.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/viewmodels/booking_view_model.dart';
+import 'package:meeting_room_booking/features/home/presentation/pages/home_page.dart';
 import 'package:meeting_room_booking/features/rooms/presentation/pages/room_detail_page.dart';
 import 'package:meeting_room_booking/features/rooms/presentation/pages/room_list_page.dart';
 import 'package:meeting_room_booking/shared/services/storage_service.dart';
@@ -28,6 +28,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../test/helpers/test_database.dart';
 import '../test/helpers/test_helpers.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
@@ -99,9 +100,16 @@ void _useTabletSurface(WidgetTester tester) {
 Future<void> _capture(
   WidgetTester tester,
   GlobalKey boundaryKey,
-  String filename,
-) async {
+  String filename, {
+  String? expectText = 'Boardroom',
+}) async {
   expect(tester.takeException(), isNull);
+  expect(find.textContaining('Failed to fetch'), findsNothing);
+  expect(find.textContaining('Could not load'), findsNothing);
+  expect(find.byType(CircularProgressIndicator), findsNothing);
+  if (expectText != null) {
+    expect(find.textContaining(expectText), findsWidgets);
+  }
   await tester.runAsync(() async {
     final boundary = boundaryKey.currentContext!.findRenderObject()!
         as RenderRepaintBoundary;
@@ -194,19 +202,23 @@ List<Booking> _sampleBookings() => [
       ),
     ];
 
-/// The dashboard counts from the real date, so its bookings use today.
-List<Booking> _currentBookings() {
-  final now = DateTime.now();
-  return [
-    for (var i = 0; i < 9; i++)
-      aBooking(
-        id: 'current-$i',
-        roomId: 'room-${i % 4 + 1}',
-        startTime: DateTime(now.year, now.month, now.day, 9 + i),
-        endTime: DateTime(now.year, now.month, now.day, 10 + i),
-        status: BookingStatus.confirmed,
-      ),
-  ];
+Future<LocalDatabase> _seededDb(
+  WidgetTester tester, {
+  List<Booking>? bookings,
+}) async {
+  final db = testWidgetLocalDatabase();
+  addTearDown(db.close);
+  await db.upsertRooms(_sampleRooms().cast());
+  await db.upsertBookings(bookings ?? _sampleBookings());
+  await db.upsertUsers([
+    anAppUser(id: 'user-1', displayName: 'Asha Example', isAdmin: true),
+    anAppUser(
+      id: 'user-2',
+      email: 'liam@example.com',
+      displayName: 'Liam Example',
+    ),
+  ]);
+  return db;
 }
 
 void main() {
@@ -241,7 +253,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await _capture(tester, key, 'login.png');
+    await _capture(tester, key, 'login.png', expectText: null);
   });
 
   testWidgets('home.png', (tester) async {
@@ -250,34 +262,27 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeAuthRepository(initialUser: aUser());
     final auth = AuthViewModel(repo, prefs)..init();
-    final db = _MockLocalDatabase();
-    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
-    when(() => db.getBookings(roomId: any(named: 'roomId')))
-        .thenAnswer((_) async => _sampleBookings());
-    final router = AppRouter(auth).router;
+    final db = await _seededDb(tester);
     addTearDown(repo.dispose);
     addTearDown(auth.dispose);
-    addTearDown(router.dispose);
 
     final key = GlobalKey();
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
-          ChangeNotifierProvider<AuthViewModel>.value(value: auth),
-          Provider<LocalDatabase>.value(value: db),
-          Provider<DatabaseSyncManager>.value(value: _MockSyncManager()),
-          Provider<StorageService>.value(value: _MockStorage()),
-        ],
-        child: RepaintBoundary(
-          key: key,
-          child: MaterialApp.router(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.light,
-            routerConfig: router,
-          ),
+    await pumpWithProviders(
+      tester,
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: HomePage(clock: () => _fixedNow),
         ),
       ),
+      authViewModel: auth,
+      themeNotifier: ThemeNotifier(prefs)..load(),
+      localDatabase: db,
+      syncManager: _MockSyncManager(),
+      extraProviders: [Provider<StorageService>.value(value: _MockStorage())],
+      wrapWithMaterialApp: false,
     );
     await tester.pumpAndSettle();
 
@@ -290,36 +295,29 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeAuthRepository(initialUser: aUser());
     final auth = AuthViewModel(repo, prefs)..init();
-    final db = _MockLocalDatabase();
-    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
-    when(() => db.getBookings(roomId: any(named: 'roomId')))
-        .thenAnswer((_) async => _sampleBookings());
-    final router = AppRouter(auth).router;
+    final db = await _seededDb(tester);
     addTearDown(repo.dispose);
     addTearDown(auth.dispose);
-    addTearDown(router.dispose);
 
     final key = GlobalKey();
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
-          ChangeNotifierProvider<AuthViewModel>.value(value: auth),
-          Provider<LocalDatabase>.value(value: db),
-          Provider<DatabaseSyncManager>.value(value: _MockSyncManager()),
-          Provider<StorageService>.value(value: _MockStorage()),
-        ],
-        child: RepaintBoundary(
-          key: key,
-          child: MaterialApp.router(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.light,
-            darkTheme: AppTheme.dark,
-            themeMode: ThemeMode.dark,
-            routerConfig: router,
-          ),
+    await pumpWithProviders(
+      tester,
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: ThemeMode.dark,
+          home: HomePage(clock: () => _fixedNow),
         ),
       ),
+      authViewModel: auth,
+      themeNotifier: ThemeNotifier(prefs)..load(),
+      localDatabase: db,
+      syncManager: _MockSyncManager(),
+      extraProviders: [Provider<StorageService>.value(value: _MockStorage())],
+      wrapWithMaterialApp: false,
     );
     await tester.pumpAndSettle();
 
@@ -332,34 +330,27 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeAuthRepository(initialUser: aUser());
     final auth = AuthViewModel(repo, prefs)..init();
-    final db = _MockLocalDatabase();
-    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
-    when(() => db.getBookings(roomId: any(named: 'roomId')))
-        .thenAnswer((_) async => _sampleBookings());
-    final router = AppRouter(auth).router;
+    final db = await _seededDb(tester);
     addTearDown(repo.dispose);
     addTearDown(auth.dispose);
-    addTearDown(router.dispose);
 
     final key = GlobalKey();
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
-          ChangeNotifierProvider<AuthViewModel>.value(value: auth),
-          Provider<LocalDatabase>.value(value: db),
-          Provider<DatabaseSyncManager>.value(value: _MockSyncManager()),
-          Provider<StorageService>.value(value: _MockStorage()),
-        ],
-        child: RepaintBoundary(
-          key: key,
-          child: MaterialApp.router(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.light,
-            routerConfig: router,
-          ),
+    await pumpWithProviders(
+      tester,
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: HomePage(clock: () => _fixedNow),
         ),
       ),
+      authViewModel: auth,
+      themeNotifier: ThemeNotifier(prefs)..load(),
+      localDatabase: db,
+      syncManager: _MockSyncManager(),
+      extraProviders: [Provider<StorageService>.value(value: _MockStorage())],
+      wrapWithMaterialApp: false,
     );
     await tester.pumpAndSettle();
 
@@ -372,8 +363,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeAuthRepository(initialUser: aUser());
     final auth = AuthViewModel(repo, prefs)..init();
-    final db = _MockLocalDatabase();
-    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
+    final db = await _seededDb(tester);
     addTearDown(repo.dispose);
     addTearDown(auth.dispose);
 
@@ -406,10 +396,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeAuthRepository(initialUser: aUser());
     final auth = AuthViewModel(repo, prefs)..init();
-    final db = _MockLocalDatabase();
-    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
-    when(() => db.getBookings(roomId: any(named: 'roomId')))
-        .thenAnswer((_) async => _sampleBookings());
+    final db = await _seededDb(tester);
     addTearDown(repo.dispose);
     addTearDown(auth.dispose);
 
@@ -444,10 +431,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeAuthRepository(initialUser: aUser());
     final auth = AuthViewModel(repo, prefs)..init();
-    final db = _MockLocalDatabase();
-    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
-    when(() => db.getBookings(roomId: any(named: 'roomId')))
-        .thenAnswer((_) async => _sampleBookings());
+    final db = await _seededDb(tester);
     addTearDown(repo.dispose);
     addTearDown(auth.dispose);
 
@@ -459,16 +443,14 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
-          home: RoomDetailPage(
-            roomId: 'room-1',
-            clock: () => _fixedNow,
-          ),
+          home: const RoomListPage(),
         ),
       ),
       authViewModel: auth,
       themeNotifier: ThemeNotifier(prefs)..load(),
       localDatabase: db,
       syncManager: _MockSyncManager(),
+      extraProviders: [Provider<StorageService>.value(value: _MockStorage())],
       wrapWithMaterialApp: false,
     );
     await tester.pumpAndSettle();
@@ -613,18 +595,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeAuthRepository(initialUser: aUser(role: 'admin'));
     final auth = AuthViewModel(repo, prefs)..init();
-    final db = _MockLocalDatabase();
-    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
-    when(() => db.getBookings(roomId: any(named: 'roomId')))
-        .thenAnswer((_) async => _currentBookings());
-    when(() => db.getUsers()).thenAnswer((_) async => [
-          anAppUser(id: 'user-1', displayName: 'Asha Example', isAdmin: true),
-          anAppUser(
-            id: 'user-2',
-            email: 'liam@example.com',
-            displayName: 'Liam Example',
-          ),
-        ]);
+    final db = await _seededDb(tester);
     addTearDown(repo.dispose);
     addTearDown(auth.dispose);
 
@@ -636,7 +607,7 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
-          home: const AdminDashboardPage(),
+          home: AdminDashboardPage(clock: () => _fixedNow),
         ),
       ),
       authViewModel: auth,
@@ -647,6 +618,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await _capture(tester, key, 'admin-dashboard.png');
+    await _capture(tester, key, 'admin-dashboard.png', expectText: null);
   });
 }

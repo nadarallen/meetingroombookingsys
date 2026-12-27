@@ -11,7 +11,11 @@ import 'broadcast_notification_page.dart';
 import 'user_management_page.dart';
 
 class AdminDashboardPage extends StatefulWidget {
-  const AdminDashboardPage({super.key, this.initialTab = overviewTab});
+  const AdminDashboardPage({
+    super.key,
+    this.initialTab = overviewTab,
+    this.clock = DateTime.now,
+  });
 
   static const int overviewTab = 0;
   static const int roomsTab = 1;
@@ -21,6 +25,7 @@ class AdminDashboardPage extends StatefulWidget {
   static const int settingsTab = 5;
 
   final int initialTab;
+  final DateTime Function() clock;
 
   @override
   State<AdminDashboardPage> createState() => _AdminDashboardPageState();
@@ -81,6 +86,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
   List<Widget> _buildChildren(BuildContext context) {
     return [
       AdminOverviewTab(
+        clock: widget.clock,
         onViewAnalytics: () =>
             _tabController.animateTo(AdminDashboardPage.analyticsTab),
         onSendBroadcast: () {

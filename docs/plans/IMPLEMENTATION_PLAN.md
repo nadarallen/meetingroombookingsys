@@ -543,7 +543,7 @@ Rules for all tasks: works at 360 dp and 200% text, in dark mode, with TalkBack 
 - Files (owned): `lib/features/{auth,chat,admin,splash}/**`, related tests.
 - Acceptance: as M8-01.
 
-### [ ] M8-05 Screenshots and documents
+### [x] M8-05 Screenshots and documents
 - Files (owned): `tool/readme_screenshots_test.dart`, `docs/media/**`, `README.md` (new top section), `CHANGELOG.md`, `docs/progress/TASKS.md`.
 - Acceptance: `A-ALL`; the coordinator looks at every image.
 - **Exit gate M8:** independent review in `docs/progress/reviews/m8-ui.md`. **STOP.**

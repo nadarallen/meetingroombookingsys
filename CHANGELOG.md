@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Queued deletes are sent as deletes rather than status updates, and offline saves report that they will sync later.
 - A booking sent twice at the same moment no longer reports a conflict with itself, and one badly formed booking or profile no longer stops the list from loading.
 - Enforced booking limits, check-in UI, and lifecycle rules in the client and sync layer.
+- Seeded screenshot fixtures with an in-memory SQLite database and fixed clock, added 3:1 outline contrast on free `DayBar` segments, switched Home's FAB to icon-only above 1.3x text scale, and added a sync icon to pending-upload booking rows.
 
 ### Security
 - `firestore.rules` now block double booking themselves (ADR 0002): a booking and its room's day document must change together, for members and admins. They also cover `settings/app`, status transitions, deactivated users, active-admin checks and the maximum booking length. Bookings made before these rules must be deleted or backfilled before deployment.

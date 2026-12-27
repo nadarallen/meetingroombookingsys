@@ -182,11 +182,17 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.go('/bookings/new'),
-        icon: const Icon(Icons.add),
-        label: const Text('New booking'),
-      ),
+      floatingActionButton: MediaQuery.textScalerOf(context).scale(1.0) > 1.3
+          ? FloatingActionButton(
+              onPressed: () => context.go('/bookings/new'),
+              tooltip: 'New booking',
+              child: const Icon(Icons.add, semanticLabel: 'New booking'),
+            )
+          : FloatingActionButton.extended(
+              onPressed: () => context.go('/bookings/new'),
+              icon: const Icon(Icons.add),
+              label: const Text('New booking'),
+            ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 840;

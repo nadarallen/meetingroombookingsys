@@ -64,6 +64,7 @@ class DayBar extends StatelessWidget {
                 painter: _DayBarPainter(
                   geometry: geometry,
                   freeColor: colorScheme.surfaceContainerHighest,
+                  freeOutlineColor: colorScheme.outline,
                   bookedColor: colorScheme.onSurfaceVariant,
                   ownColor: colorScheme.primary,
                   nowColor: colorScheme.onSurface,
@@ -153,6 +154,7 @@ class _DayBarPainter extends CustomPainter {
   _DayBarPainter({
     required this.geometry,
     required this.freeColor,
+    required this.freeOutlineColor,
     required this.bookedColor,
     required this.ownColor,
     required this.nowColor,
@@ -162,6 +164,7 @@ class _DayBarPainter extends CustomPainter {
 
   final DayBarGeometry geometry;
   final Color freeColor;
+  final Color freeOutlineColor;
   final Color bookedColor;
   final Color ownColor;
   final Color nowColor;
@@ -192,14 +195,24 @@ class _DayBarPainter extends CustomPainter {
         case DayBarSegmentKind.free:
           paint.color = freeColor;
           rect = Rect.fromLTWH(left, freeTop, width, 6);
+          canvas.drawRect(rect, paint);
+          // Outline gives >= 3:1 contrast against the page in light and dark.
+          canvas.drawRect(
+            rect.deflate(0.5),
+            Paint()
+              ..color = freeOutlineColor
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1,
+          );
         case DayBarSegmentKind.booked:
           paint.color = bookedColor;
           rect = Rect.fromLTWH(left, 0, width, size.height);
+          canvas.drawRect(rect, paint);
         case DayBarSegmentKind.own:
           paint.color = ownColor;
           rect = Rect.fromLTWH(left, 0, width, size.height);
+          canvas.drawRect(rect, paint);
       }
-      canvas.drawRect(rect, paint);
     }
 
     // Dim past hours.
@@ -232,6 +245,7 @@ class _DayBarPainter extends CustomPainter {
   bool shouldRepaint(_DayBarPainter oldDelegate) {
     return oldDelegate.geometry != geometry ||
         oldDelegate.freeColor != freeColor ||
+        oldDelegate.freeOutlineColor != freeOutlineColor ||
         oldDelegate.bookedColor != bookedColor ||
         oldDelegate.ownColor != ownColor ||
         oldDelegate.nowColor != nowColor ||
