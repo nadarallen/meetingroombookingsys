@@ -1,0 +1,29 @@
+**Verdict:** PASS WITH FIXES
+
+## Findings
+
+### Major
+
+1. **Unsent bookings silently lost on sign-out from Home**
+   - **Location:** `lib/features/home/presentation/pages/home_page.dart:454-456`
+   - **What goes wrong:** Selecting Sign out from the Home menu calls `await auth.logout();` directly without checking `LocalDatabase.getPendingBookings()`. Unlike `lib/features/auth/presentation/pages/profile_page.dart:305-327`, which warns the user with an `AlertDialog` when unsent bookings exist, signing out from Home immediately wipes local pending bookings.
+   - **Smallest fix:** Extract the pending-bookings check and confirmation dialog into a shared helper (or call the same guard in `_HomeMenu.logout`) before calling `auth.logout()`.
+
+2. **Documented screenshots for Rooms and Room detail show error states**
+   - **Location:** `docs/media/rooms.png`, `docs/media/room.png`, `docs/media/room-tablet.png`
+   - **What goes wrong:** `rooms.png` renders `"Failed to fetch rooms"` with a Retry button, and `room.png` / `room-tablet.png` render `"Could not load room details."` with a Retry button instead of the actual rooms list, day bars, and room detail layout.
+   - **Smallest fix:** Fix the fixture/mock setup in `tool/readme_screenshots_test.dart` so rooms and room details load successfully, then regenerate `docs/media/rooms.png`, `docs/media/room.png`, and `docs/media/room-tablet.png`.
+
+### Minor
+
+3. **FAB overlaps room `Book` button at 200% text scale**
+   - **Location:** `docs/media/home-large-text.png`, `lib/features/home/presentation/pages/home_page.dart`
+   - **What goes wrong:** At 200% text scale, the extended `+ New booking` floating action button sits directly over the `Book` button of the second room (`Huddle`) at the initial scroll position.
+   - **Smallest fix:** Add extra bottom padding to the scrollable list on Home so the user can scroll items clear of the FAB, or use a compact icon-only FAB when `MediaQuery.textScalerOf(context).scale(1.0) > 1.3`.
+
+## Checks & Unverified
+
+- `dart analyze --no-fatal-warnings lib test tool`: 0 errors, 0 warnings (27 info).
+- `dart apptest.dart`: 314 tests passed.
+- **UNVERIFIED:** `git log` / `git diff` for M8-01..M8-05 commits could not be run in the sandbox (`.git` points outside the sandbox).
+- **UNVERIFIED:** Manual TalkBack / screen-reader traversal and live-device contrast inspection.
