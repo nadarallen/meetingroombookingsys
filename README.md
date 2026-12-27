@@ -34,15 +34,15 @@ Fastify 5 API (server/, TypeBox, pg) ──▶ PostgreSQL 17 (exclusion constrai
 
 | Login | Home | Rooms |
 |---|---|---|
-| <img src="docs/media/login.png" width="220" alt="Login screen with email and password fields"> | <img src="docs/media/home.png" width="220" alt="Home screen with quick actions and recommendations"> | <img src="docs/media/rooms.png" width="220" alt="Rooms list with search, directions and booking buttons"> |
+| <img src="docs/media/login.png" width="220" alt="Login screen with app title, email, and password fields"> | <img src="docs/media/home.png" width="220" alt="Home screen showing today's availability day bars, next booking, and sync status"> | <img src="docs/media/rooms.png" width="220" alt="Rooms list with search, filter chips, and day bars"> |
 
-| Booking form | My bookings | Admin dashboard |
+| Room schedule | Booking form | My bookings |
 |---|---|---|
-| <img src="docs/media/booking-form.png" width="220" alt="Booking form with date, start time, and duration presets"> | <img src="docs/media/my-bookings.png" width="220" alt="My bookings screen showing upcoming bookings and a check-in button"> | <img src="docs/media/admin-dashboard.png" width="220" alt="Admin dashboard with overview, users, bookings, analytics, and settings"> |
+| <img src="docs/media/room.png" width="220" alt="Room detail screen with day schedule and booking action"> | <img src="docs/media/booking-form.png" width="220" alt="Booking form with date, start time, and duration presets"> | <img src="docs/media/my-bookings.png" width="220" alt="My bookings screen showing upcoming bookings, pending sync, and check-in"> |
 
-| My bookings (dark theme) |
-|---|
-| <img src="docs/media/my-bookings-dark.png" width="220" alt="My bookings screen in dark theme"> |
+| Admin dashboard | Home (dark theme) |
+|---|---|
+| <img src="docs/media/admin-dashboard.png" width="220" alt="Admin dashboard with overview, users, bookings, analytics, and settings"> | <img src="docs/media/home-dark.png" width="220" alt="Home screen in dark theme"> |
 
 Rendered from the app's own screens with sample data, not photographed on a device. Regenerate with `flutter test tool/readme_screenshots_test.dart`.
 

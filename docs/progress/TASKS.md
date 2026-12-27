@@ -27,7 +27,7 @@ _Owner: coordinator. Read this first in every session. Detail goes in linked fil
 | M5 | README, media, LEARNING (M5-01..03) | implementation (+ user U-7) | README.md (prepend), docs/media/**, docs/LEARNING.md | in progress | M5-01 user-assisted: pending U-7; M5-02, M5-03 done; awaiting final QA | — |
 | M6 | Three gaps and UI P1 (M6-00..06) | implementation | see the plan | review | M6-00..12 built and reviewed; push waits for Allen |
 | M7 | Own backend and app move (M7-01..08) | implementation | see the plan | done | `t3/mrbs-m7-api`, M7-01 to M7-08 built, review done |
-| M8 | UI revision | implementation | see the plan | todo | after M7 |
+| M8 | UI revision | implementation | see the plan | review | M8-01 to M8-05 built; review open (`docs/progress/reviews/m8-ui.md`); nothing pushed or deployed; not tested on a phone |
 | U-1..U-7 | Keystore, secrets, billing check, key restriction, push and tag, deploy rules, demo account | **user** | — | todo | see the plan |
 
 Status values: todo · in progress · review · done · blocked · pending user approval

@@ -54,6 +54,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `functions/` and `meetingroombookingsys/` remain unmodified template scaffolds.
 
 
+## [M8] - 2026-12-27
+
+### Changed
+- UI revision (M8-01 to M8-05): added the business-day availability bar across Home, Rooms, and Room detail; updated Home, Rooms, Booking form, My bookings, Sign-in, Profile, Chat, and Admin screens; extended screenshot tests and README.
+- Status: M8 built, review open (`docs/progress/reviews/m8-ui.md`), nothing pushed or deployed, not tested on a phone.
+
 ## [M7] - 2026-12-27
 
 ### Changed

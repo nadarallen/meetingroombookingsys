@@ -21,6 +21,7 @@ import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_
 import 'package:meeting_room_booking/features/bookings/presentation/pages/booking_list_page.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/pages/new_booking_page.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/viewmodels/booking_view_model.dart';
+import 'package:meeting_room_booking/features/rooms/presentation/pages/room_detail_page.dart';
 import 'package:meeting_room_booking/features/rooms/presentation/pages/room_list_page.dart';
 import 'package:meeting_room_booking/shared/services/storage_service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -74,6 +75,24 @@ void _usePhoneSurface(WidgetTester tester) {
   addTearDown(tester.view.reset);
 
   // _capture turns this back on; the test framework checks it before teardown.
+  debugDisableShadows = false;
+}
+
+void _useLargeTextPhoneSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(720, 1520); // 360x760 logical @ 2x
+  tester.view.devicePixelRatio = 2.0;
+  tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+  debugDisableShadows = false;
+}
+
+void _useTabletSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(2048, 1536); // 1024x768 logical @ 2x
+  tester.view.devicePixelRatio = 2.0;
+  addTearDown(tester.view.reset);
+
   debugDisableShadows = false;
 }
 
@@ -144,23 +163,34 @@ List<Booking> _sampleBookings() => [
       ),
       aBooking(
         id: 'booking-2',
-        roomId: 'room-2',
-        userId: 'user-1',
-        title: 'Design Critique',
-        startTime: DateTime(2026, 6, 16, 14, 0),
-        endTime: DateTime(2026, 6, 16, 15, 0),
+        roomId: 'room-1',
+        userId: 'user-2',
+        title: 'Sprint Planning',
+        startTime: DateTime(2026, 6, 15, 13, 0),
+        endTime: DateTime(2026, 6, 15, 14, 30),
         status: BookingStatus.confirmed,
         checkedIn: false,
       ),
       aBooking(
         id: 'booking-3',
+        roomId: 'room-2',
+        userId: 'user-2',
+        title: 'Design Critique',
+        startTime: DateTime(2026, 6, 15, 10, 30),
+        endTime: DateTime(2026, 6, 15, 11, 30),
+        status: BookingStatus.confirmed,
+        checkedIn: false,
+      ),
+      aBooking(
+        id: 'booking-4',
         roomId: 'room-3',
         userId: 'user-1',
         title: '1:1 Sync',
-        startTime: DateTime(2026, 6, 18, 11, 0),
-        endTime: DateTime(2026, 6, 18, 11, 30),
+        startTime: DateTime(2026, 6, 15, 15, 0),
+        endTime: DateTime(2026, 6, 15, 16, 0),
         status: BookingStatus.confirmed,
         checkedIn: false,
+        syncStatus: SyncStatus.pendingUp,
       ),
     ];
 
@@ -254,6 +284,88 @@ void main() {
     await _capture(tester, key, 'home.png');
   });
 
+  testWidgets('home-dark.png', (tester) async {
+    _usePhoneSurface(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final repo = FakeAuthRepository(initialUser: aUser());
+    final auth = AuthViewModel(repo, prefs)..init();
+    final db = _MockLocalDatabase();
+    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
+    when(() => db.getBookings(roomId: any(named: 'roomId')))
+        .thenAnswer((_) async => _sampleBookings());
+    final router = AppRouter(auth).router;
+    addTearDown(repo.dispose);
+    addTearDown(auth.dispose);
+    addTearDown(router.dispose);
+
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
+          ChangeNotifierProvider<AuthViewModel>.value(value: auth),
+          Provider<LocalDatabase>.value(value: db),
+          Provider<DatabaseSyncManager>.value(value: _MockSyncManager()),
+          Provider<StorageService>.value(value: _MockStorage()),
+        ],
+        child: RepaintBoundary(
+          key: key,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: ThemeMode.dark,
+            routerConfig: router,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _capture(tester, key, 'home-dark.png');
+  });
+
+  testWidgets('home-large-text.png', (tester) async {
+    _useLargeTextPhoneSurface(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final repo = FakeAuthRepository(initialUser: aUser());
+    final auth = AuthViewModel(repo, prefs)..init();
+    final db = _MockLocalDatabase();
+    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
+    when(() => db.getBookings(roomId: any(named: 'roomId')))
+        .thenAnswer((_) async => _sampleBookings());
+    final router = AppRouter(auth).router;
+    addTearDown(repo.dispose);
+    addTearDown(auth.dispose);
+    addTearDown(router.dispose);
+
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
+          ChangeNotifierProvider<AuthViewModel>.value(value: auth),
+          Provider<LocalDatabase>.value(value: db),
+          Provider<DatabaseSyncManager>.value(value: _MockSyncManager()),
+          Provider<StorageService>.value(value: _MockStorage()),
+        ],
+        child: RepaintBoundary(
+          key: key,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            routerConfig: router,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _capture(tester, key, 'home-large-text.png');
+  });
+
   testWidgets('rooms.png', (tester) async {
     _usePhoneSurface(tester);
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -286,6 +398,82 @@ void main() {
     await tester.pumpAndSettle();
 
     await _capture(tester, key, 'rooms.png');
+  });
+
+  testWidgets('room.png', (tester) async {
+    _usePhoneSurface(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final repo = FakeAuthRepository(initialUser: aUser());
+    final auth = AuthViewModel(repo, prefs)..init();
+    final db = _MockLocalDatabase();
+    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
+    when(() => db.getBookings(roomId: any(named: 'roomId')))
+        .thenAnswer((_) async => _sampleBookings());
+    addTearDown(repo.dispose);
+    addTearDown(auth.dispose);
+
+    final key = GlobalKey();
+    await pumpWithProviders(
+      tester,
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: RoomDetailPage(
+            roomId: 'room-1',
+            clock: () => _fixedNow,
+          ),
+        ),
+      ),
+      authViewModel: auth,
+      themeNotifier: ThemeNotifier(prefs)..load(),
+      localDatabase: db,
+      syncManager: _MockSyncManager(),
+      wrapWithMaterialApp: false,
+    );
+    await tester.pumpAndSettle();
+
+    await _capture(tester, key, 'room.png');
+  });
+
+  testWidgets('room-tablet.png', (tester) async {
+    _useTabletSurface(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final repo = FakeAuthRepository(initialUser: aUser());
+    final auth = AuthViewModel(repo, prefs)..init();
+    final db = _MockLocalDatabase();
+    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
+    when(() => db.getBookings(roomId: any(named: 'roomId')))
+        .thenAnswer((_) async => _sampleBookings());
+    addTearDown(repo.dispose);
+    addTearDown(auth.dispose);
+
+    final key = GlobalKey();
+    await pumpWithProviders(
+      tester,
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: RoomDetailPage(
+            roomId: 'room-1',
+            clock: () => _fixedNow,
+          ),
+        ),
+      ),
+      authViewModel: auth,
+      themeNotifier: ThemeNotifier(prefs)..load(),
+      localDatabase: db,
+      syncManager: _MockSyncManager(),
+      wrapWithMaterialApp: false,
+    );
+    await tester.pumpAndSettle();
+
+    await _capture(tester, key, 'room-tablet.png');
   });
 
   testWidgets('booking-form.png', (tester) async {
@@ -337,7 +525,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Title'),
+      find.widgetWithText(TextFormField, 'Title (optional)'),
       'Q3 Architecture Review',
     );
     await tester.pumpAndSettle();
