@@ -9,9 +9,12 @@ import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/app_user.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/utils/site_time.dart';
 
 class AdminAnalyticsPage extends StatefulWidget {
-  const AdminAnalyticsPage({super.key});
+  const AdminAnalyticsPage({super.key, this.clock});
+
+  final DateTime Function()? clock;
 
   /// Builds an RFC 4180 CSV summary of analytics metrics for export.
   static String buildCsv({
@@ -77,10 +80,10 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     });
     try {
       final localDatabase = context.read<LocalDatabase>();
-      final syncManager = context.read<DatabaseSyncManager?>();
-      final settings = syncManager?.appSettings ?? AppSettings.defaults();
+      final syncManager = context.read<DatabaseSyncManager>();
+      final settings = syncManager.appSettings;
 
-      final now = DateTime.now();
+      final now = (widget.clock ?? DateTime.now)();
       final startDate = _getStartDate(now, _selectedPeriod);
 
       final bookings = await localDatabase.getBookings();
@@ -149,8 +152,9 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
 
     final bookingTrends = <String, int>{};
     for (final booking in bookings) {
+      final siteStart = toSiteWallTime(booking.startTime, settings);
       final dateKey =
-          '${booking.startTime.year}-${booking.startTime.month.toString().padLeft(2, '0')}-${booking.startTime.day.toString().padLeft(2, '0')}';
+          '${siteStart.year}-${siteStart.month.toString().padLeft(2, '0')}-${siteStart.day.toString().padLeft(2, '0')}';
       bookingTrends[dateKey] = (bookingTrends[dateKey] ?? 0) + 1;
     }
 
@@ -191,7 +195,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
 
     final peakHours = List.generate(24, (_) => 0);
     for (final booking in utilizedStatuses) {
-      peakHours[booking.startTime.toLocal().hour]++;
+      peakHours[toSiteWallTime(booking.startTime, settings).hour]++;
     }
 
     final usersById = {for (final u in users) u.id: u};
@@ -332,9 +336,10 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
       child: Row(
         children: [
           const Text('Period:', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
             child: DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _selectedPeriod,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
@@ -354,7 +359,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
               },
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           OutlinedButton.icon(
             onPressed: _loading ? null : _exportCsv,
             icon: const Icon(Icons.download_outlined),
@@ -560,12 +565,13 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
 
     return _ChartCard(
       title: 'Peak Booking Hours',
+      height: null,
       child: GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 6,
-          childAspectRatio: 1,
+          mainAxisExtent: MediaQuery.textScalerOf(context).scale(44),
         ),
         itemCount: 24,
         itemBuilder: (context, index) {
@@ -742,10 +748,12 @@ class _ChartCard extends StatelessWidget {
   const _ChartCard({
     required this.title,
     required this.child,
+    this.height = 200,
   });
 
   final String title;
   final Widget child;
+  final double? height;
 
   @override
   Widget build(BuildContext context) {
@@ -763,7 +771,10 @@ class _ChartCard extends StatelessWidget {
                   ?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
-            SizedBox(height: 200, child: child),
+            if (height != null)
+              SizedBox(height: height, child: child)
+            else
+              child,
           ],
         ),
       ),

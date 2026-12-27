@@ -1,5 +1,6 @@
 import '../database/models/app_settings.dart';
 import '../database/models/booking.dart';
+import 'site_time.dart';
 
 /// Availability state of a room at a given instant.
 enum RoomAvailabilityStatus { free, busy, closed }
@@ -44,17 +45,15 @@ RoomAvailability evaluateRoomAvailability({
   required DateTime now,
   Duration minFreeDuration = const Duration(minutes: 30),
 }) {
-  final dayStart = DateTime(
-    now.year,
-    now.month,
-    now.day,
-    settings.businessStartHour,
+  final dayStart = startOfSiteDay(
+    now,
+    settings,
+    hour: settings.businessStartHour,
   );
-  final dayEnd = DateTime(
-    now.year,
-    now.month,
-    now.day,
-    settings.businessEndHour,
+  final dayEnd = startOfSiteDay(
+    now,
+    settings,
+    hour: settings.businessEndHour,
   );
 
   if (!dayEnd.isAfter(dayStart)) {

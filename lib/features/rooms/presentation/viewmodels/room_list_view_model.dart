@@ -20,7 +20,24 @@ class RoomListViewModel extends ChangeNotifier {
   })  : _localDatabase = localDatabase,
         _syncManager = syncManager,
         _storageService = storageService,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now {
+    _settings = _syncManager.appSettings;
+    _syncManager.appSettingsListenable.addListener(_onSettingsChanged);
+  }
+
+  void _onSettingsChanged() {
+    final next = _syncManager.appSettings;
+    if (next != _settings) {
+      _settings = next;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncManager.appSettingsListenable.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
 
   final LocalDatabase _localDatabase;
   final DatabaseSyncManager _syncManager;
@@ -30,6 +47,7 @@ class RoomListViewModel extends ChangeNotifier {
 
   final List<Room> _rooms = <Room>[];
   final List<Booking> _bookings = <Booking>[];
+  Map<String, String> _amenityNames = const {};
   AppSettings _settings = AppSettings.defaults();
   bool _loading = false;
   String? _error;
@@ -56,6 +74,23 @@ class RoomListViewModel extends ChangeNotifier {
     }
     final list = set.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
+  /// Available amenity `(id, name)` pairs from the local amenities table,
+  /// omitting ids that no longer exist.
+  List<({String id, String name})> get availableAmenityOptions {
+    final ids = <String>{};
+    for (final room in _rooms) {
+      for (final id in room.amenityIds) {
+        if (_amenityNames.containsKey(id)) {
+          ids.add(id);
+        }
+      }
+    }
+    final list = [
+      for (final id in ids) (id: id, name: _amenityNames[id]!),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return list;
   }
 
@@ -167,7 +202,8 @@ class RoomListViewModel extends ChangeNotifier {
     try {
       final results = await _localDatabase.getRooms();
       final bookings = await _localDatabase.getBookings();
-      final settings = AppSettings.defaults();
+      final amenities = await _localDatabase.getAmenities();
+      final settings = _syncManager.appSettings;
       debugPrint('Loaded ${results.length} rooms from database');
       _rooms
         ..clear()
@@ -176,6 +212,7 @@ class RoomListViewModel extends ChangeNotifier {
       _bookings
         ..clear()
         ..addAll(bookings);
+      _amenityNames = {for (final a in amenities) a.id: a.name};
       _settings = settings;
       debugPrint('Rooms after sorting: ${_rooms.map((r) => r.name).toList()}');
     } catch (e) {

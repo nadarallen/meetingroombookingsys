@@ -7,6 +7,7 @@ import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/app_user.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/utils/formatters.dart';
 
 class AdminBookingsTab extends StatefulWidget {
   const AdminBookingsTab({super.key});
@@ -297,7 +298,7 @@ class _AdminBookingsTabState extends State<AdminBookingsTab> {
                                     const SizedBox(height: 4),
                                     Text('$roomName • $userName'),
                                     Text(
-                                      '${_formatShort(booking.startTime)} – ${_formatShort(booking.endTime)}',
+                                      '${formatDay(booking.startTime, settings: context.read<DatabaseSyncManager?>()?.appSettings ?? AppSettings.defaults())} · ${formatRange(context, booking.startTime, booking.endTime, settings: context.read<DatabaseSyncManager?>()?.appSettings ?? AppSettings.defaults())}',
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall
@@ -371,14 +372,5 @@ class _AdminBookingsTabState extends State<AdminBookingsTab> {
         ),
       ],
     );
-  }
-
-  String _formatShort(DateTime value) {
-    final local = value.toLocal();
-    final m = local.month.toString().padLeft(2, '0');
-    final d = local.day.toString().padLeft(2, '0');
-    final hh = local.hour.toString().padLeft(2, '0');
-    final mm = local.minute.toString().padLeft(2, '0');
-    return '${local.year}-$m-$d $hh:$mm';
   }
 }

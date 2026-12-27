@@ -6,6 +6,7 @@ import '../../../../core/database/models/room.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/room_availability.dart';
+import '../../../../core/utils/site_time.dart';
 import '../../../../shared/widgets/day_bar.dart';
 import '../../../../shared/widgets/day_bar_geometry.dart';
 
@@ -150,6 +151,7 @@ class RoomListTile extends StatelessWidget {
                         bookedRanges: bookedRanges,
                         ownRanges: ownRanges,
                         now: now,
+                        settings: settings,
                       ),
                     ],
                   ),
@@ -164,20 +166,21 @@ class RoomListTile extends StatelessWidget {
 
   String _statusText(BuildContext context, RoomAvailability availability) {
     final until = availability.until;
+    final untilSite = until == null ? null : toSiteWallTime(until, settings);
     switch (availability.status) {
       case RoomAvailabilityStatus.free:
-        if (until != null) {
-          return 'Free until ${formatTime(context, until)}';
+        if (untilSite != null) {
+          return 'Free until ${formatTime(context, untilSite)}';
         }
         return 'Free';
       case RoomAvailabilityStatus.busy:
-        if (until != null) {
-          return 'Busy until ${formatTime(context, until)}';
+        if (untilSite != null) {
+          return 'Busy until ${formatTime(context, untilSite)}';
         }
         return 'Busy';
       case RoomAvailabilityStatus.closed:
-        if (until != null) {
-          return 'Closed until ${formatTime(context, until)}';
+        if (untilSite != null) {
+          return 'Closed until ${formatTime(context, untilSite)}';
         }
         return 'Closed';
     }

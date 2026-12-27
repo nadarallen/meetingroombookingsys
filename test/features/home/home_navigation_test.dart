@@ -21,6 +21,9 @@ class _MockLocalDatabase extends Mock implements LocalDatabase {}
 class _MockSyncManager extends Mock implements DatabaseSyncManager {
   _MockSyncManager() {
     when(() => appSettings).thenReturn(AppSettings.defaults());
+    when(() => appSettingsListenable)
+        .thenReturn(ValueNotifier(AppSettings.defaults()));
+    when(() => lastSuccessfulPullAt).thenReturn(DateTime.utc(2026, 6, 18));
   }
 }
 
@@ -34,6 +37,7 @@ void main() {
     final auth = AuthViewModel(repo, prefs)..init();
     final db = _MockLocalDatabase();
     when(() => db.getRooms()).thenAnswer((_) async => [aRoom()]);
+    when(() => db.getAmenities()).thenAnswer((_) async => const []);
     when(() => db.getRoomById('room-1')).thenAnswer((_) async => aRoom());
     when(() => db.getBookings(roomId: any(named: 'roomId')))
         .thenAnswer((_) async => []);

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/database/models/app_settings.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/site_time.dart';
 import 'day_bar_geometry.dart';
 
 /// A 12 dp high strip showing free, booked, and own-booked time across the day.
@@ -13,6 +15,7 @@ class DayBar extends StatelessWidget {
     this.ownRanges = const [],
     required this.now,
     this.showHourLabels = false,
+    this.settings,
   });
 
   final DateTime dayStart;
@@ -21,6 +24,7 @@ class DayBar extends StatelessWidget {
   final List<DayBarRange> ownRanges;
   final DateTime now;
   final bool showHourLabels;
+  final AppSettings? settings;
 
   @override
   Widget build(BuildContext context) {
@@ -34,13 +38,15 @@ class DayBar extends StatelessWidget {
       textDirection: textDirection,
     );
 
+    final s = settings;
     final semanticsLabel = DayBarGeometry.describe(
       dayStart: dayStart,
       dayEnd: dayEnd,
       bookedRanges: bookedRanges,
       ownRanges: ownRanges,
       now: now,
-      formatTime: (dt) => formatTime(context, dt),
+      formatTime: (dt) =>
+          formatTime(context, s != null ? toSiteWallTime(dt, s) : dt),
     );
 
     final colorScheme = Theme.of(context).colorScheme;
@@ -68,7 +74,11 @@ class DayBar extends StatelessWidget {
             ),
             if (showHourLabels && !geometry.isEmpty) ...[
               const SizedBox(height: 4),
-              _HourLabels(dayStart: dayStart, dayEnd: dayEnd),
+              _HourLabels(
+                dayStart: dayStart,
+                dayEnd: dayEnd,
+                settings: settings,
+              ),
             ],
           ],
         ),
@@ -78,13 +88,21 @@ class DayBar extends StatelessWidget {
 }
 
 class _HourLabels extends StatelessWidget {
-  const _HourLabels({required this.dayStart, required this.dayEnd});
+  const _HourLabels({
+    required this.dayStart,
+    required this.dayEnd,
+    this.settings,
+  });
 
   final DateTime dayStart;
   final DateTime dayEnd;
+  final AppSettings? settings;
 
   @override
   Widget build(BuildContext context) {
+    final s = settings;
+    String fmt(DateTime dt) =>
+        formatTime(context, s != null ? toSiteWallTime(dt, s) : dt);
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         );
@@ -101,7 +119,7 @@ class _HourLabels extends StatelessWidget {
           children: [
             Flexible(
               child: Text(
-                formatTime(context, dayStart),
+                fmt(dayStart),
                 style: style,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -110,7 +128,7 @@ class _HourLabels extends StatelessWidget {
             if (showMid)
               Flexible(
                 child: Text(
-                  formatTime(context, mid),
+                  fmt(mid),
                   style: style,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -118,7 +136,7 @@ class _HourLabels extends StatelessWidget {
               ),
             Flexible(
               child: Text(
-                formatTime(context, dayEnd),
+                fmt(dayEnd),
                 style: style,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

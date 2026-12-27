@@ -7,8 +7,10 @@ import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/database/sync_refresh_mixin.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/site_time.dart';
 import '../../../../shared/widgets/app_error.dart';
 import '../../../../shared/widgets/app_loading.dart';
 import '../../../../shared/widgets/empty_state.dart';
@@ -23,7 +25,6 @@ class RoomDetailPage extends StatefulWidget {
     required this.roomId,
     this.clock,
     this.embedded = false,
-    this.isOffline = false,
     this.onEditRoom,
     this.onDeleteRoom,
   });
@@ -31,7 +32,6 @@ class RoomDetailPage extends StatefulWidget {
   final String roomId;
   final DateTime Function()? clock;
   final bool embedded;
-  final bool isOffline;
   final VoidCallback? onEditRoom;
   final VoidCallback? onDeleteRoom;
 
@@ -39,53 +39,90 @@ class RoomDetailPage extends StatefulWidget {
   State<RoomDetailPage> createState() => _RoomDetailPageState();
 }
 
-class _RoomDetailPageState extends State<RoomDetailPage> {
+class _RoomDetailPageState extends State<RoomDetailPage>
+    with SyncRefreshMixin<RoomDetailPage> {
   Room? _room;
   List<Booking> _bookings = const [];
+  Map<String, String> _amenityNames = const {};
   AppSettings _settings = AppSettings.defaults();
+  DatabaseSyncManager? _syncManager;
   bool _loading = true;
   String? _error;
 
   late DateTime _selectedDay;
-  final Map<String, List<Booking>> _remoteDayBookings = {};
-  bool _loadingRemoteDay = false;
 
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
   @override
   void initState() {
     super.initState();
-    final n = _now;
-    _selectedDay = DateTime(n.year, n.month, n.day);
+    _syncManager = context.read<DatabaseSyncManager?>();
+    _settings = _syncManager?.appSettings ?? AppSettings.defaults();
+    _syncManager?.appSettingsListenable.addListener(_onSettingsChanged);
+    _selectedDay = siteDate(_now, _settings);
     Future.microtask(_load);
   }
+
+  @override
+  void dispose() {
+    _syncManager?.appSettingsListenable.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    if (!mounted) return;
+    final next = _syncManager?.appSettings;
+    if (next != null && next != _settings) {
+      final oldToday = siteDate(_now, _settings);
+      final newToday = siteDate(_now, next);
+      setState(() {
+        if (next.siteUtcOffsetMinutes != _settings.siteUtcOffsetMinutes &&
+            _selectedDay == oldToday) {
+          _selectedDay = newToday;
+        }
+        _settings = next;
+      });
+    }
+  }
+
+  @override
+  Future<void> onSyncCompleted() => _load(silent: true);
 
   @override
   void didUpdateWidget(covariant RoomDetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.roomId != widget.roomId) {
-      _remoteDayBookings.clear();
       _load();
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool silent = false}) async {
     if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!silent || _room == null) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final db = context.read<LocalDatabase>();
       final room = await db.getRoomById(widget.roomId);
       final bookings = room != null
           ? await db.getBookings(roomId: widget.roomId)
           : const <Booking>[];
-      final settings = AppSettings.defaults();
+      final amenities = await db.getAmenities();
+      final settings = _syncManager?.appSettings ?? AppSettings.defaults();
       if (!mounted) return;
+      final oldToday = siteDate(_now, _settings);
+      final newToday = siteDate(_now, settings);
       setState(() {
         _room = room;
         _bookings = bookings;
+        _amenityNames = {for (final a in amenities) a.id: a.name};
+        if (settings.siteUtcOffsetMinutes != _settings.siteUtcOffsetMinutes &&
+            _selectedDay == oldToday) {
+          _selectedDay = newToday;
+        }
         _settings = settings;
         _loading = false;
       });
@@ -101,45 +138,15 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
   String _dayKey(DateTime day) =>
       '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
 
-  bool _isDayInSyncedWindow(DateTime day) {
-    final n = _now;
-    final today = DateTime(n.year, n.month, n.day);
-    return day.difference(today).inDays <= 7;
-  }
-
-  Future<void> _onSelectDay(DateTime day) async {
+  void _onSelectDay(DateTime day) {
     setState(() => _selectedDay = day);
-    if (_isDayInSyncedWindow(day)) return;
-
-    final key = _dayKey(day);
-    if (_remoteDayBookings.containsKey(key)) return;
-
-    final syncManager = context.read<DatabaseSyncManager>();
-
-    setState(() => _loadingRemoteDay = true);
-    try {
-      final dayStart = DateTime(day.year, day.month, day.day);
-      final dayEnd = dayStart.add(const Duration(days: 1));
-      final fetched = await syncManager.remoteApi.fetchBookings(
-        from: dayStart,
-        to: dayEnd,
-      );
-      if (!mounted) return;
-      setState(() {
-        _remoteDayBookings[key] =
-            fetched.where((b) => b.roomId == widget.roomId).toList();
-        _loadingRemoteDay = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loadingRemoteDay = false);
-    }
   }
 
   void _bookSlot(DateTime day, DateTime start) {
     final dayStr = _dayKey(day);
+    final startWall = toSiteWallTime(start, _settings);
     final startStr =
-        '${start.hour.toString().padLeft(2, '0')}:${start.minute.toString().padLeft(2, '0')}';
+        '${startWall.hour.toString().padLeft(2, '0')}:${startWall.minute.toString().padLeft(2, '0')}';
     context.push(Uri(
       path: '/bookings/new',
       queryParameters: {
@@ -154,7 +161,6 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
   Widget build(BuildContext context) {
     final isAdmin = context.watch<AuthViewModel>().isAdmin;
     final currentUserId = context.watch<AuthViewModel>().user?.uid;
-    final isOnline = !widget.isOffline;
 
     Widget body;
     if (_loading) {
@@ -184,14 +190,11 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
       final hasImage =
           room.imageUrl != null && room.imageUrl!.trim().isNotEmpty;
       final hasCoords = room.latitude != null && room.longitude != null;
-      final dayKey = _dayKey(_selectedDay);
-      final inWindow = _isDayInSyncedWindow(_selectedDay);
-      final isDaySynced = inWindow || _remoteDayBookings.containsKey(dayKey);
-      final dayBookings =
-          inWindow ? _bookings : (_remoteDayBookings[dayKey] ?? const []);
+      final hasSyncedOnce =
+          context.read<DatabaseSyncManager>().lastSuccessfulPullAt != null;
 
       body = RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: pullToRefresh,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
@@ -229,17 +232,18 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
               const SizedBox(height: AppSpacing.sm),
               Text(room.description!),
             ],
-            if (room.amenityIds.isNotEmpty) ...[
+            if (room.amenityIds.any(_amenityNames.containsKey)) ...[
               const SizedBox(height: AppSpacing.md),
               Wrap(
                 spacing: AppSpacing.xs,
                 runSpacing: AppSpacing.xs,
                 children: [
-                  for (final amenity in room.amenityIds)
-                    Chip(
-                      label: Text(amenity),
-                      visualDensity: VisualDensity.compact,
-                    ),
+                  for (final id in room.amenityIds)
+                    if (_amenityNames.containsKey(id))
+                      Chip(
+                        label: Text(_amenityNames[id]!),
+                        visualDensity: VisualDensity.compact,
+                      ),
                 ],
               ),
             ],
@@ -289,14 +293,14 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
             DaySchedule(
               selectedDay: _selectedDay,
               onSelectDay: _onSelectDay,
-              bookings: dayBookings,
+              bookings: _bookings,
               settings: _settings,
               now: _now,
               currentUserId: currentUserId,
               onBookSlot: _bookSlot,
-              isDaySynced: isDaySynced,
-              isOffline: !isOnline,
-              loadingDay: _loadingRemoteDay,
+              hasSyncedOnce: hasSyncedOnce,
+              onRetry: pullToRefresh,
+              horizonDays: _settings.bookingHorizonDays,
             ),
           ],
         ),

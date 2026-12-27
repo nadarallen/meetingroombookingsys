@@ -46,6 +46,7 @@ Future<void> main() async {
     localDatabase: localDatabase,
     remoteApi: remoteApi,
     isAdmin: () => authViewModel.isAdmin,
+    preferences: prefs,
   );
   late final SyncCoordinator syncCoordinator;
   authViewModel = AuthViewModel(

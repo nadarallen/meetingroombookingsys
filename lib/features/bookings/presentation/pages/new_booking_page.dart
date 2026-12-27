@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/database/models/room.dart';
@@ -121,8 +122,10 @@ class _NewBookingPageState extends State<NewBookingPage> {
             message = 'Sent for approval';
           } else {
             final now = (widget.clock ?? DateTime.now)();
-            final dayStr = formatDay(start, now: now).toLowerCase();
-            final timeStr = formatTime(context, start);
+            final settings = context.read<DatabaseSyncManager>().appSettings;
+            final dayStr =
+                formatDay(start, now: now, settings: settings).toLowerCase();
+            final timeStr = formatTime(context, start, settings: settings);
             message = 'Booked: ${room.name}, $dayStr $timeStr';
             if (router != null) {
               action = SnackBarAction(

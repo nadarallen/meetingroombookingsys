@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/amenity.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/core/database/models/room.dart';
 import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_view_model.dart';
@@ -11,7 +13,14 @@ import 'package:provider/provider.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
 
-class _MockSyncManager extends Mock implements DatabaseSyncManager {}
+class _MockSyncManager extends Mock implements DatabaseSyncManager {
+  _MockSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+    when(() => appSettingsListenable)
+        .thenReturn(ValueNotifier(AppSettings.defaults()));
+    when(() => lastSuccessfulPullAt).thenReturn(DateTime.utc(2026, 6, 18));
+  }
+}
 
 class _MockAuthViewModel extends Mock implements AuthViewModel {}
 
@@ -22,6 +31,12 @@ void main() {
 
   setUp(() {
     db = _MockLocalDatabase();
+    when(() => db.getAmenities()).thenAnswer(
+      (_) async => [
+        Amenity(id: 'Projector', name: 'Projector'),
+        Amenity(id: 'Whiteboard', name: 'Whiteboard'),
+      ],
+    );
     syncManager = _MockSyncManager();
     auth = _MockAuthViewModel();
     when(() => auth.isAdmin).thenReturn(false);

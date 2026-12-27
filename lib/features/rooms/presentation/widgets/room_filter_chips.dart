@@ -13,7 +13,7 @@ class RoomFilterChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final amenities = vm.availableAmenities;
+    final amenities = vm.availableAmenityOptions;
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -36,9 +36,9 @@ class RoomFilterChips extends StatelessWidget {
           ],
           for (final amenity in amenities) ...[
             FilterChip(
-              label: Text(amenity),
-              selected: vm.selectedAmenities.contains(amenity),
-              onSelected: (_) => vm.toggleAmenity(amenity),
+              label: Text(amenity.name),
+              selected: vm.selectedAmenities.contains(amenity.id),
+              onSelected: (_) => vm.toggleAmenity(amenity.id),
             ),
             const SizedBox(width: AppSpacing.xs),
           ],

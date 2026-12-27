@@ -6,6 +6,9 @@ import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/database/sync_refresh_mixin.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/site_time.dart';
 import '../../../../shared/widgets/day_bar.dart';
 import '../../../../shared/widgets/day_bar_geometry.dart';
 
@@ -14,18 +17,27 @@ class AdminOverviewTab extends StatefulWidget {
     super.key,
     required this.onViewAnalytics,
     required this.onSendBroadcast,
+    this.clock,
   });
 
   final VoidCallback onViewAnalytics;
   final VoidCallback onSendBroadcast;
+  final DateTime Function()? clock;
 
   @override
   State<AdminOverviewTab> createState() => _AdminOverviewTabState();
 }
 
-class _AdminOverviewTabState extends State<AdminOverviewTab> {
+class _AdminOverviewTabState extends State<AdminOverviewTab>
+    with SyncRefreshMixin<AdminOverviewTab> {
   late Future<_OverviewData> _dataFuture;
   bool _initialized = false;
+
+  @override
+  Future<void> onSyncCompleted() async {
+    if (!mounted) return;
+    _reload();
+  }
 
   @override
   void didChangeDependencies() {
@@ -48,18 +60,17 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
     final settings =
         context.read<DatabaseSyncManager?>()?.appSettingsListenable;
     if (settings == null) {
-      return _buildBody(colorScheme, false);
+      return _buildBody(colorScheme, AppSettings.defaults());
     }
     return ValueListenableBuilder<AppSettings>(
       valueListenable: settings,
-      builder: (context, value, _) => _buildBody(
-        colorScheme,
-        value.confirmationMode == ConfirmationMode.approval,
-      ),
+      builder: (context, value, _) => _buildBody(colorScheme, value),
     );
   }
 
-  Widget _buildBody(ColorScheme colorScheme, bool isApprovalMode) {
+  Widget _buildBody(ColorScheme colorScheme, AppSettings appSettings) {
+    final isApprovalMode =
+        appSettings.confirmationMode == ConfirmationMode.approval;
     return FutureBuilder<_OverviewData>(
       future: _dataFuture,
       builder: (context, snapshot) {
@@ -93,10 +104,10 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
         }
 
         final data = snapshot.data!;
-        final now = DateTime.now();
+        final now = (widget.clock ?? DateTime.now)();
 
         return RefreshIndicator(
-          onRefresh: () async => _reload(),
+          onRefresh: pullToRefresh,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
@@ -183,10 +194,19 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
                           ),
                           const SizedBox(height: 4),
                           DayBar(
-                            dayStart: DateTime(now.year, now.month, now.day, 8),
-                            dayEnd: DateTime(now.year, now.month, now.day, 18),
+                            dayStart: startOfSiteDay(
+                              now,
+                              appSettings,
+                              hour: appSettings.businessStartHour,
+                            ),
+                            dayEnd: startOfSiteDay(
+                              now,
+                              appSettings,
+                              hour: appSettings.businessEndHour,
+                            ),
                             now: now,
                             bookedRanges: ranges,
+                            settings: appSettings,
                           ),
                         ],
                       ),
@@ -292,11 +312,17 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
 
   Future<_OverviewData> _loadData() async {
     final localDb = context.read<LocalDatabase>();
-    final now = DateTime.now();
-    final startOfDay = DateTime(now.year, now.month, now.day);
+    final settings = context.read<DatabaseSyncManager>().appSettings;
+    final now = (widget.clock ?? DateTime.now)();
+    final wallNow = toSiteWallTime(now, settings);
+    final startOfDay = startOfSiteDay(now, settings);
     final endOfDay = startOfDay.add(const Duration(days: 1));
-    final startOfWeek = startOfDay.subtract(Duration(days: now.weekday - 1));
-    final startOfMonth = DateTime(now.year, now.month, 1);
+    final startOfWeek =
+        startOfDay.subtract(Duration(days: wallNow.weekday - 1));
+    final startOfMonth = fromSiteWallTime(
+      DateTime.utc(wallNow.year, wallNow.month, 1),
+      settings,
+    );
 
     final allBookings = await localDb.getBookings();
     final allRooms = await localDb.getRooms();
@@ -324,7 +350,10 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
       0,
       (sum, b) => sum + b.endTime.difference(b.startTime).inMinutes / 60.0,
     );
-    final availableHours = allRooms.length * 10.0;
+    final hoursPerDay = (settings.businessEndHour - settings.businessStartHour)
+        .clamp(0, 24)
+        .toDouble();
+    final availableHours = allRooms.length * hoursPerDay;
     final utilization = availableHours > 0
         ? (totalHoursBooked / availableHours * 100).round().clamp(0, 100)
         : 0;
@@ -373,7 +402,7 @@ class _PendingApprovalRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  '$roomName · ${_formatTime(booking.startTime)}–${_formatTime(booking.endTime)}',
+                  '$roomName · ${formatDay(booking.startTime, settings: context.read<DatabaseSyncManager>().appSettings)} · ${formatRange(context, booking.startTime, booking.endTime, settings: context.read<DatabaseSyncManager>().appSettings)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -391,13 +420,6 @@ class _PendingApprovalRow extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  String _formatTime(DateTime value) {
-    final local = value.toLocal();
-    final hh = local.hour.toString().padLeft(2, '0');
-    final mm = local.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
   }
 }
 

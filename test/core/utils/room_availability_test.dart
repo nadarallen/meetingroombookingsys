@@ -62,15 +62,16 @@ void main() {
   });
 
   test('closed before business hours', () {
-    final now = DateTime(2026, 12, 27, 7, 0);
+    const utcSettings = AppSettings(siteUtcOffsetMinutes: 0);
+    final now = DateTime.utc(2026, 12, 27, 7, 0);
     final res = evaluateRoomAvailability(
       bookings: const [],
-      settings: settings,
+      settings: utcSettings,
       now: now,
     );
 
     expect(res.status, RoomAvailabilityStatus.closed);
-    expect(res.until, DateTime(2026, 12, 27, 8, 0));
+    expect(res.until, DateTime.utc(2026, 12, 27, 8, 0));
   });
 
   test('cancelled bookings are ignored', () {

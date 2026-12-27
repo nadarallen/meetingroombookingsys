@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/core/database/models/room.dart';
 import 'package:meeting_room_booking/features/auth/presentation/pages/login_page.dart';
@@ -16,7 +17,14 @@ import '../../../../helpers/test_helpers.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
 
-class _MockSyncManager extends Mock implements DatabaseSyncManager {}
+class _MockSyncManager extends Mock implements DatabaseSyncManager {
+  _MockSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+    when(() => appSettingsListenable)
+        .thenReturn(ValueNotifier(AppSettings.defaults()));
+    when(() => lastSuccessfulPullAt).thenReturn(DateTime.utc(2026, 6, 18));
+  }
+}
 
 class _MockStorage extends Mock implements StorageService {}
 
@@ -24,6 +32,7 @@ void main() {
   Future<void> pump(WidgetTester tester, List<Room> rooms) async {
     final db = _MockLocalDatabase();
     when(() => db.getRooms()).thenAnswer((_) async => rooms);
+    when(() => db.getAmenities()).thenAnswer((_) async => const []);
     when(() => db.getBookings()).thenAnswer((_) async => const <Booking>[]);
     when(() => db.getRoomById(any())).thenAnswer((inv) async =>
         rooms.where((r) => r.id == inv.positionalArguments[0]).firstOrNull);

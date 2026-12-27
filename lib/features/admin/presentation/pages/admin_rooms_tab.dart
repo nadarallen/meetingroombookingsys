@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/database_sync_manager.dart';
+import '../../../../core/utils/site_time.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/room.dart';
 
@@ -425,8 +426,13 @@ class _RoomStatsDialog extends StatelessWidget {
 
   Future<Map<String, dynamic>> _getRoomStats(BuildContext context) async {
     final localDatabase = context.read<LocalDatabase>();
+    final settings = context.read<DatabaseSyncManager>().appSettings;
     final now = DateTime.now();
-    final monthStart = DateTime(now.year, now.month, 1);
+    final wallNow = toSiteWallTime(now, settings);
+    final monthStart = fromSiteWallTime(
+      DateTime.utc(wallNow.year, wallNow.month, 1),
+      settings,
+    );
 
     final allBookings = await localDatabase.getBookings();
     final roomBookings = allBookings.where((b) => b.roomId == room.id).toList();

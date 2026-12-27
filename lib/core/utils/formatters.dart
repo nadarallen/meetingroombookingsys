@@ -1,30 +1,43 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../database/models/app_settings.dart';
+import 'site_time.dart';
+
 /// "Thu, 24 Dec". The year is added when it is not the current one.
-String formatDay(DateTime value, {DateTime? now}) {
-  final sameYear = value.year == (now ?? DateTime.now()).year;
-  return DateFormat(sameYear ? 'EEE, d MMM' : 'EEE, d MMM y').format(value);
+String formatDay(DateTime value, {DateTime? now, AppSettings? settings}) {
+  final wall = settings != null ? toSiteWallTime(value, settings) : value;
+  final rawNow = now ?? DateTime.now();
+  final wallNow = settings != null ? toSiteWallTime(rawNow, settings) : rawNow;
+  final sameYear = wall.year == wallNow.year;
+  return DateFormat(sameYear ? 'EEE, d MMM' : 'EEE, d MMM y').format(wall);
 }
 
 /// Time of day in the device's 12 or 24 hour format.
-String formatTime(BuildContext context, DateTime value) {
+String formatTime(BuildContext context, DateTime value,
+    {AppSettings? settings}) {
+  final wall = settings != null ? toSiteWallTime(value, settings) : value;
   return MaterialLocalizations.of(context).formatTimeOfDay(
-    TimeOfDay.fromDateTime(value),
+    TimeOfDay.fromDateTime(wall),
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
 }
 
 /// "Thu, 24 Dec, 9:00 AM".
-String formatDayTime(BuildContext context, DateTime value) =>
-    '${formatDay(value)}, ${formatTime(context, value)}';
+String formatDayTime(BuildContext context, DateTime value,
+        {AppSettings? settings}) =>
+    '${formatDay(value, settings: settings)}, ${formatTime(context, value, settings: settings)}';
 
 /// Start and end, with the end day when it differs from the start day.
-String formatRange(BuildContext context, DateTime start, DateTime end) {
-  final sameDay = DateUtils.isSameDay(start, end);
-  final endLabel =
-      sameDay ? formatTime(context, end) : formatDayTime(context, end);
-  return '${formatTime(context, start)} - $endLabel';
+String formatRange(BuildContext context, DateTime start, DateTime end,
+    {AppSettings? settings}) {
+  final wallStart = settings != null ? toSiteWallTime(start, settings) : start;
+  final wallEnd = settings != null ? toSiteWallTime(end, settings) : end;
+  final sameDay = DateUtils.isSameDay(wallStart, wallEnd);
+  final endLabel = sameDay
+      ? formatTime(context, end, settings: settings)
+      : formatDayTime(context, end, settings: settings);
+  return '${formatTime(context, start, settings: settings)} - $endLabel';
 }
 
 /// "30 min", "1 h", "1 h 30 min".

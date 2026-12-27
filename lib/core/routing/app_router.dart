@@ -19,6 +19,7 @@ import '../../features/admin/presentation/pages/admin_dashboard_page.dart';
 import '../../shared/widgets/app_shell.dart';
 import '../database/database_sync_manager.dart';
 import '../database/local_database.dart';
+import '../utils/site_time.dart';
 
 class AppRouter {
   AppRouter(this._authViewModel);
@@ -116,10 +117,16 @@ class AppRouter {
                       final extra = state.extra;
                       final roomId = state.uri.queryParameters['roomId'];
                       final startParam = state.uri.queryParameters['start'];
-                      final initialStart =
+                      final parsedStart =
                           startParam == null || startParam.isEmpty
                               ? null
                               : DateTime.tryParse(startParam);
+                      final initialStart = parsedStart == null
+                          ? null
+                          : fromSiteWallTime(
+                              parsedStart,
+                              context.read<DatabaseSyncManager>().appSettings,
+                            );
                       if (extra is BookingViewModel) {
                         return ChangeNotifierProvider<BookingViewModel>.value(
                           value: extra,

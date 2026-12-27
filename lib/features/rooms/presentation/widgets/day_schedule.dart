@@ -4,6 +4,7 @@ import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/site_time.dart';
 
 /// A single chronological slot in a room's [DaySchedule].
 class ScheduleSlot {
@@ -32,10 +33,14 @@ List<ScheduleSlot> buildDayScheduleSlots({
   required DateTime now,
   String? currentUserId,
 }) {
-  final dayStart =
-      DateTime(day.year, day.month, day.day, settings.businessStartHour);
-  final dayEnd =
-      DateTime(day.year, day.month, day.day, settings.businessEndHour);
+  final dayStart = fromSiteWallTime(
+    DateTime.utc(day.year, day.month, day.day, settings.businessStartHour),
+    settings,
+  );
+  final dayEnd = fromSiteWallTime(
+    DateTime.utc(day.year, day.month, day.day, settings.businessEndHour),
+    settings,
+  );
   if (!dayEnd.isAfter(dayStart)) return const [];
 
   final active = bookings
@@ -159,9 +164,8 @@ class DaySchedule extends StatelessWidget {
     required this.now,
     required this.onBookSlot,
     this.currentUserId,
-    this.isDaySynced = true,
-    this.isOffline = false,
-    this.loadingDay = false,
+    this.hasSyncedOnce = true,
+    this.onRetry,
     this.horizonDays = 30,
   });
 
@@ -172,15 +176,14 @@ class DaySchedule extends StatelessWidget {
   final DateTime now;
   final void Function(DateTime day, DateTime start) onBookSlot;
   final String? currentUserId;
-  final bool isDaySynced;
-  final bool isOffline;
-  final bool loadingDay;
+  final bool hasSyncedOnce;
+  final VoidCallback? onRetry;
   final int horizonDays;
 
   @override
   Widget build(BuildContext context) {
-    final today = DateTime(now.year, now.month, now.day);
-    final horizon = horizonDays.clamp(0, 90);
+    final today = siteDate(now, settings);
+    final horizon = horizonDays < 0 ? 0 : horizonDays;
     final days = List<DateTime>.generate(
       horizon + 1,
       (i) => today.add(Duration(days: i)),
@@ -208,7 +211,7 @@ class DaySchedule extends StatelessWidget {
               final isSelected = day.year == selectedDay.year &&
                   day.month == selectedDay.month &&
                   day.day == selectedDay.day;
-              final label = index == 0 ? 'Today' : formatDay(day, now: now);
+              final label = index == 0 ? 'Today' : formatDay(day, now: today);
               return ChoiceChip(
                 label: Text(label),
                 selected: isSelected,
@@ -218,21 +221,27 @@ class DaySchedule extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        if (!isDaySynced && isOffline)
+        if (!hasSyncedOnce)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-            child: Text(
-              'Connect to see this day',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+            child: Column(
+              children: [
+                Text(
+                  'Connect to see this day',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                  textAlign: TextAlign.center,
+                ),
+                if (onRetry != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  OutlinedButton(
+                    onPressed: onRetry,
+                    child: const Text('Retry'),
                   ),
-              textAlign: TextAlign.center,
+                ],
+              ],
             ),
-          )
-        else if (loadingDay)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-            child: Center(child: CircularProgressIndicator()),
           )
         else if (slots.isEmpty)
           Padding(
@@ -251,6 +260,7 @@ class DaySchedule extends StatelessWidget {
               for (final slot in slots) ...[
                 _SlotBlock(
                   slot: slot,
+                  settings: settings,
                   onTap: (!slot.isBooked && !slot.isPast)
                       ? () => onBookSlot(selectedDay, slot.start)
                       : null,
@@ -265,17 +275,22 @@ class DaySchedule extends StatelessWidget {
 }
 
 class _SlotBlock extends StatelessWidget {
-  const _SlotBlock({required this.slot, this.onTap});
+  const _SlotBlock({
+    required this.slot,
+    required this.settings,
+    this.onTap,
+  });
 
   final ScheduleSlot slot;
+  final AppSettings settings;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final startStr = formatTime(context, slot.start);
-    final endStr = formatTime(context, slot.end);
+    final startStr = formatTime(context, toSiteWallTime(slot.start, settings));
+    final endStr = formatTime(context, toSiteWallTime(slot.end, settings));
     final minutes = slot.end.difference(slot.start).inMinutes;
     // Scale height gently with duration (quarter-hour steps), minimum 48 dp.
     final height = (minutes / 15 * 16.0).clamp(48.0, 192.0);

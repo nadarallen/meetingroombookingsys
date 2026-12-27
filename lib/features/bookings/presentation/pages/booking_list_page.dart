@@ -9,6 +9,7 @@ import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/database/sync_refresh_mixin.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/site_time.dart';
 import '../../../../shared/widgets/app_error.dart';
 import '../../../../shared/widgets/app_loading.dart';
 import '../../../../shared/widgets/empty_state.dart';
@@ -51,10 +52,6 @@ bool isUpcoming(db.Booking booking, DateTime now) =>
     booking.endTime.isAfter(now) &&
     (booking.status == db.BookingStatus.pending ||
         booking.status == db.BookingStatus.confirmed);
-
-/// Converts [dt] to site wall-clock time using [settings.siteUtcOffsetMinutes].
-DateTime toSiteWallTime(DateTime dt, AppSettings settings) =>
-    dt.toUtc().add(Duration(minutes: settings.siteUtcOffsetMinutes));
 
 /// Formats a day heading ("Today", "Tomorrow", or e.g. "Thu, 18 Jun")
 /// in site time.

@@ -9,6 +9,7 @@ import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/database/models/room.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/site_time.dart';
 import '../../../../shared/widgets/day_bar.dart';
 import '../../../../shared/widgets/day_bar_geometry.dart';
 
@@ -213,7 +214,7 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   DateTime _toSiteWall(DateTime dt, AppSettings settings) =>
-      dt.toUtc().add(Duration(minutes: settings.siteUtcOffsetMinutes));
+      toSiteWallTime(dt, settings);
 
   DateTime _fromSiteWall(
     int year,
@@ -223,8 +224,7 @@ class _BookingFormState extends State<BookingForm> {
     int minute,
     AppSettings settings,
   ) =>
-      DateTime.utc(year, month, day, hour, minute)
-          .subtract(Duration(minutes: settings.siteUtcOffsetMinutes))
+      fromSiteWallTime(DateTime.utc(year, month, day, hour, minute), settings)
           .toLocal();
 
   String? _validationError(AppSettings settings) {
@@ -747,6 +747,7 @@ class _BookingFormState extends State<BookingForm> {
                               DayBarRange(start: _start, end: _end),
                           ],
                           now: now,
+                          settings: settings,
                         ),
                         if (_available != null) ...[
                           const SizedBox(height: AppSpacing.xs),

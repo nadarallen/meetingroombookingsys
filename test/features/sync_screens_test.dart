@@ -25,7 +25,14 @@ import 'package:meeting_room_booking/shared/services/storage_service.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
 
-class _MockDatabaseSyncManager extends Mock implements DatabaseSyncManager {}
+class _MockDatabaseSyncManager extends Mock implements DatabaseSyncManager {
+  _MockDatabaseSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+    when(() => appSettingsListenable)
+        .thenReturn(ValueNotifier(AppSettings.defaults()));
+    when(() => lastSuccessfulPullAt).thenReturn(DateTime.utc(2026, 6, 18));
+  }
+}
 
 class _MockAuthViewModel extends Mock implements AuthViewModel {}
 
@@ -97,6 +104,7 @@ void main() {
       when(() => syncManager.pushPendingChanges()).thenAnswer((_) async {});
       when(() => syncManager.syncFromCloud()).thenAnswer((_) async {});
 
+      when(() => localDb.getAmenities()).thenAnswer((_) async => const []);
       when(() => localDb.getRooms()).thenAnswer((_) async => [
             Room(
               id: 'r1',

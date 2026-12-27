@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/api_client.dart';
 import '../network/remote_api.dart';
@@ -19,24 +21,36 @@ class DatabaseSyncManager {
     required this.remoteApi,
     DateTime Function() clock = DateTime.now,
     bool Function()? isAdmin,
+    SharedPreferences? preferences,
   })  : _clock = clock,
-        _isAdmin = isAdmin ?? (() => false);
+        _isAdmin = isAdmin ?? (() => false),
+        _preferences = preferences {
+    if (preferences != null) {
+      _loadCachedSettingsFrom(preferences);
+    }
+  }
+
+  static const String _settingsPrefsKey = 'mrbs_cached_app_settings';
+  static const String _lastPullPrefsKey = 'mrbs_last_successful_pull_ms';
 
   final LocalDatabase localDatabase;
   final RemoteApi remoteApi;
   final DateTime Function() _clock;
   final bool Function() _isAdmin;
+  SharedPreferences? _preferences;
 
   // Null while idle: a completed future keeps delivering on the zone that made
   // it, which stalls awaiters in another zone (widget tests).
   Future<void>? _applyQueue;
   final ValueNotifier<AppSettings> _settings =
       ValueNotifier(AppSettings.defaults());
+  DateTime? _lastSuccessfulPullAt;
   bool _initialised = false;
   bool _disposed = false;
   int _sessionId = 0;
 
   bool get isInitialized => _initialised;
+  DateTime? get lastSuccessfulPullAt => _lastSuccessfulPullAt;
   AppSettings get appSettings => _settings.value;
   ValueListenable<AppSettings> get appSettingsListenable => _settings;
   set _appSettings(AppSettings value) => _settings.value = value;
@@ -45,11 +59,57 @@ class DatabaseSyncManager {
     if (_initialised) return;
     _disposed = false;
     final session = _sessionId;
+    await loadCachedSettings();
+    if (_disposed || session != _sessionId) return;
     await pushPendingChanges();
     if (_disposed || session != _sessionId) return;
     await syncFromCloud();
     if (_disposed || session != _sessionId) return;
     _initialised = true;
+  }
+
+  /// Loads the last server-synced [AppSettings] from [SharedPreferences].
+  Future<void> loadCachedSettings() async {
+    try {
+      final prefs = _preferences ??= await SharedPreferences.getInstance();
+      _loadCachedSettingsFrom(prefs);
+    } catch (_) {
+      // Ignore if SharedPreferences is unavailable (e.g. unstubbed unit tests).
+    }
+  }
+
+  void _loadCachedSettingsFrom(SharedPreferences prefs) {
+    final lastPullMs = prefs.getInt(_lastPullPrefsKey);
+    if (lastPullMs != null) {
+      _lastSuccessfulPullAt = DateTime.fromMillisecondsSinceEpoch(lastPullMs);
+    }
+    final raw = prefs.getString(_settingsPrefsKey);
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final parsed = AppSettings.fromCloudMap(decoded);
+        if (parsed.businessEndHour <= parsed.businessStartHour) {
+          _appSettings = AppSettings.defaults();
+        } else {
+          _appSettings = parsed;
+        }
+      }
+    } catch (_) {
+      // Ignore corrupt cached settings.
+    }
+  }
+
+  Future<void> _persistSettings(AppSettings settings) async {
+    try {
+      final prefs = _preferences ??= await SharedPreferences.getInstance();
+      await prefs.setString(
+        _settingsPrefsKey,
+        jsonEncode(settings.toCloudMap()),
+      );
+    } catch (_) {
+      // Ignore if SharedPreferences is unavailable.
+    }
   }
 
   Future<void> dispose() async {
@@ -62,6 +122,13 @@ class DatabaseSyncManager {
     _sessionId++;
     await dispose();
     _initialised = false;
+    _lastSuccessfulPullAt = null;
+    try {
+      final prefs = _preferences ??= await SharedPreferences.getInstance();
+      await prefs.remove(_lastPullPrefsKey);
+    } catch (_) {
+      // Ignore if SharedPreferences is unavailable.
+    }
     await localDatabase.clear();
   }
 
@@ -163,7 +230,7 @@ class DatabaseSyncManager {
     required int session,
     required Set<String> syncedIdsAtStart,
     required Map<String, DateTime> updatedAtStart,
-  }) {
+  }) async {
     final previous = _applyQueue;
     final next = previous == null
         ? _mergeRemoteBookings(
@@ -187,7 +254,17 @@ class DatabaseSyncManager {
       }
     });
     _applyQueue = settled;
-    return settled;
+    await settled;
+    if (!_disposed && session == _sessionId) {
+      final pullAt = _clock();
+      _lastSuccessfulPullAt = pullAt;
+      try {
+        final prefs = _preferences ??= await SharedPreferences.getInstance();
+        await prefs.setInt(_lastPullPrefsKey, pullAt.millisecondsSinceEpoch);
+      } catch (_) {
+        // Ignore if SharedPreferences is unavailable.
+      }
+    }
   }
 
   Future<void> _mergeRemoteBookings(
@@ -456,7 +533,9 @@ class DatabaseSyncManager {
 
   Future<AppSettings> _tryFetchSettings() async {
     try {
-      _appSettings = await remoteApi.fetchSettings();
+      final fetched = await remoteApi.fetchSettings();
+      _appSettings = fetched;
+      await _persistSettings(fetched);
     } catch (_) {
       // Offline or unstubbed mock: keep cached/default settings.
     }
@@ -528,6 +607,7 @@ class DatabaseSyncManager {
   Future<void> updateAppSettings(AppSettings settings) async {
     final saved = await remoteApi.updateSettings(settings);
     _appSettings = saved;
+    await _persistSettings(saved);
   }
 
   Future<void> updateUserRole(String userId, String role) async {

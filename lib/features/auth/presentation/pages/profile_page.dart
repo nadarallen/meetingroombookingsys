@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/database/local_database.dart';
 import '../../../../core/theme/theme_notifier.dart';
 import '../../../../shared/widgets/app_loading.dart';
 import '../../domain/entities/user_profile.dart';
 import '../viewmodels/auth_view_model.dart';
+import '../widgets/sign_out_helper.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -289,43 +289,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Future<void> _confirmSignOut() async {
-    LocalDatabase? db;
-    try {
-      db = context.read<LocalDatabase>();
-    } on ProviderNotFoundException {
-      db = null;
-    }
-
-    final pending = db == null ? const [] : await db.getPendingBookings();
-    if (!mounted) return;
-
-    if (pending.isNotEmpty) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Unsent bookings'),
-          content: Text(
-            'You have ${pending.length} booking(s) waiting to be sent. '
-            'Signing out removes them from this phone.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Sign out'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-    }
-
-    await context.read<AuthViewModel>().logout();
-  }
+  Future<void> _confirmSignOut() => confirmAndSignOut(context);
 }
 
 class _FactRow extends StatelessWidget {

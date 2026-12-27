@@ -27,3 +27,13 @@
 - `dart apptest.dart`: 314 tests passed.
 - **UNVERIFIED:** `git log` / `git diff` for M8-01..M8-05 commits could not be run in the sandbox (`.git` points outside the sandbox).
 - **UNVERIFIED:** Manual TalkBack / screen-reader traversal and live-device contrast inspection.
+
+## Fixed after the review
+
+- **A (coordinator):** Rooms pages and Home now use `DatabaseSyncManager.appSettings` and listen to `appSettingsListenable`, pass `bookingHorizonDays` to `DaySchedule.horizonDays`, and persist `AppSettings` in `SharedPreferences` across offline restarts.
+- **B (coordinator):** Added `lib/core/utils/site_time.dart` and used it in availability, schedule slots, `DayBar`, `HomePage`, `RoomDetailPage`, `AdminOverviewTab`, `AdminBookingsTab`, `AdminAnalyticsPage`, `BookingForm`, and `BookingListPage`.
+- **C (coordinator):** The sync holds all bookings up to the horizon; until a first sync has ended, `RoomDetailPage` shows `Connect to see this day` with `Retry` instead of empty free slots; removed unused `isOffline` parameter.
+- **D (coordinator):** `HomePage`, `RoomDetailPage`, and `AdminOverviewTab` now use `SyncRefreshMixin` for sync-on-open, reload-on-sync, and pull-to-refresh; Home's timer only updates `now` and shows loading before the first sync finishes.
+- **E (review):** Extracted `confirmAndSignOut` in `lib/features/auth/presentation/widgets/sign_out_helper.dart` and used it in both `HomePage` and `ProfilePage`.
+- **F (coordinator):** `RoomDetailPage` and `RoomFilterChips` now resolve amenity names from the local `amenities` table and omit unknown ids.
+- **G (coordinator):** `HomePage` now shows room location in the second line and only shows `"You book this room often"` when the user has booked the room at least 3 times.

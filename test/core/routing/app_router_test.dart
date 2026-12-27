@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/routing/app_router.dart';
 import 'package:meeting_room_booking/core/theme/theme_notifier.dart';
 import 'package:meeting_room_booking/features/admin/presentation/pages/admin_analytics_page.dart';
@@ -16,6 +18,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/test_helpers.dart';
 
 class _MockLocalDatabase extends Mock implements LocalDatabase {}
+
+class _MockDatabaseSyncManager extends Mock implements DatabaseSyncManager {
+  _MockDatabaseSyncManager() {
+    when(() => appSettings).thenReturn(AppSettings.defaults());
+    when(() => appSettingsListenable)
+        .thenReturn(ValueNotifier(AppSettings.defaults()));
+    when(() => lastSuccessfulPullAt).thenReturn(DateTime.utc(2026, 6, 18));
+  }
+}
 
 void main() {
   late FakeAuthRepository repo;
@@ -51,6 +62,8 @@ void main() {
             ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
             ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
             Provider<LocalDatabase>.value(value: localDb),
+            Provider<DatabaseSyncManager>.value(
+                value: _MockDatabaseSyncManager()),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -73,6 +86,8 @@ void main() {
             ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
             ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
             Provider<LocalDatabase>.value(value: localDb),
+            Provider<DatabaseSyncManager>.value(
+                value: _MockDatabaseSyncManager()),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -100,6 +115,8 @@ void main() {
             ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
             ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
             Provider<LocalDatabase>.value(value: localDb),
+            Provider<DatabaseSyncManager>.value(
+                value: _MockDatabaseSyncManager()),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -135,6 +152,8 @@ void main() {
             ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
             ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
             Provider<LocalDatabase>.value(value: localDb),
+            Provider<DatabaseSyncManager>.value(
+                value: _MockDatabaseSyncManager()),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -175,6 +194,8 @@ void main() {
             ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
             ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
             Provider<LocalDatabase>.value(value: localDb),
+            Provider<DatabaseSyncManager>.value(
+                value: _MockDatabaseSyncManager()),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -211,6 +232,8 @@ void main() {
                   create: (_) => ThemeNotifier(prefs)..load()),
               ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
               Provider<LocalDatabase>.value(value: localDb),
+              Provider<DatabaseSyncManager>.value(
+                  value: _MockDatabaseSyncManager()),
             ],
             child: MaterialApp.router(routerConfig: router),
           ),

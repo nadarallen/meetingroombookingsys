@@ -10,15 +10,18 @@ import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/database/sync_coordinator.dart';
+import '../../../../core/database/sync_refresh_mixin.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/theme/theme_notifier.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/room_availability.dart';
+import '../../../../core/utils/site_time.dart';
 import '../../../../shared/widgets/day_bar.dart';
 import '../../../../shared/widgets/day_bar_geometry.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
+import '../../../auth/presentation/widgets/sign_out_helper.dart';
 import '../../../bookings/presentation/widgets/check_in_control.dart';
-import '../../../ml/services/recommendation_service.dart';
 
 enum _HomeMenu { profile, appearance, logout }
 
@@ -31,8 +34,10 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
   Timer? _minuteTimer;
+  DatabaseSyncManager? _syncManager;
+  AppSettings _settings = AppSettings.defaults();
   List<Room> _rooms = const [];
   List<Booking> _bookings = const [];
   Map<String, String> _recommendedReasons = const {};
@@ -41,24 +46,39 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _syncManager = context.read<DatabaseSyncManager?>();
+    _settings = _syncManager?.appSettings ?? AppSettings.defaults();
+    _syncManager?.appSettingsListenable.addListener(_onSettingsChanged);
     _minuteTimer = Timer.periodic(
       const Duration(minutes: 1),
       (_) {
         if (mounted) {
-          unawaited(_loadFromLocalDb());
+          setState(() {});
         }
       },
     );
     unawaited(_loadFromLocalDb());
   }
 
+  void _onSettingsChanged() {
+    if (!mounted) return;
+    final next = _syncManager?.appSettings;
+    if (next != null && next != _settings) {
+      setState(() => _settings = next);
+    }
+  }
+
+  @override
+  Future<void> onSyncCompleted() => _loadFromLocalDb(silent: true);
+
   @override
   void dispose() {
+    _syncManager?.appSettingsListenable.removeListener(_onSettingsChanged);
     _minuteTimer?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadFromLocalDb() async {
+  Future<void> _loadFromLocalDb({bool silent = false}) async {
     final db = context.read<LocalDatabase?>();
     final uid = context.read<AuthViewModel?>()?.user?.uid;
     if (db == null) {
@@ -71,13 +91,17 @@ class _HomePageState extends State<HomePage> {
       final bookings = await db.getBookings();
       final reasons = <String, String>{};
       if (uid != null) {
-        final recs =
-            await RecommendationService(localDatabase: db).getRecommendedRooms(
-          uid,
-        );
-        for (final rec in recs.take(4)) {
-          if (rec.reasons.isNotEmpty) {
-            reasons[rec.room.id] = rec.reasons.first;
+        final counts = <String, int>{};
+        for (final b in bookings) {
+          if (b.userId == uid &&
+              b.status != BookingStatus.cancelled &&
+              b.status != BookingStatus.rejected) {
+            counts[b.roomId] = (counts[b.roomId] ?? 0) + 1;
+          }
+        }
+        for (final entry in counts.entries) {
+          if (entry.value >= 3) {
+            reasons[entry.key] = 'You book this room often';
           }
         }
       }
@@ -89,7 +113,7 @@ class _HomePageState extends State<HomePage> {
         _loading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && !silent) setState(() => _loading = false);
     }
   }
 
@@ -117,8 +141,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthViewModel>();
     final user = auth.user;
-    final settings = context.watch<DatabaseSyncManager?>()?.appSettings ??
-        AppSettings.defaults();
+    final settings = _settings;
     final now = widget.clock();
 
     final greeting = user != null
@@ -180,48 +203,51 @@ class _HomePageState extends State<HomePage> {
             now,
           );
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.lg,
-              AppSpacing.lg,
-              88,
-            ),
-            children: [
-              if (isWide)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: nextBookingSection),
-                    const SizedBox(width: AppSpacing.xl),
-                    Expanded(child: freeNowSection),
-                  ],
-                )
-              else ...[
-                nextBookingSection,
+          return RefreshIndicator(
+            onRefresh: pullToRefresh,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                88,
+              ),
+              children: [
+                if (isWide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: nextBookingSection),
+                      const SizedBox(width: AppSpacing.xl),
+                      Expanded(child: freeNowSection),
+                    ],
+                  )
+                else ...[
+                  nextBookingSection,
+                  const SizedBox(height: AppSpacing.xl),
+                  freeNowSection,
+                ],
                 const SizedBox(height: AppSpacing.xl),
-                freeNowSection,
+                ListTile(
+                  leading: const Icon(Icons.meeting_room_outlined),
+                  title: const Text('See all rooms'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/rooms'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.map_outlined),
+                  title: const Text('Map'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/rooms/map'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.chat_bubble_outline),
+                  title: const Text('Assistant'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/chat'),
+                ),
               ],
-              const SizedBox(height: AppSpacing.xl),
-              ListTile(
-                leading: const Icon(Icons.meeting_room_outlined),
-                title: const Text('See all rooms'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.go('/rooms'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.map_outlined),
-                title: const Text('Map'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.go('/rooms/map'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.chat_bubble_outline),
-                title: const Text('Assistant'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.go('/chat'),
-              ),
-            ],
+            ),
           );
         },
       ),
@@ -287,6 +313,7 @@ class _HomePageState extends State<HomePage> {
                             context,
                             booking.startTime,
                             booking.endTime,
+                            settings: _settings,
                           ),
                           style: theme.textTheme.titleLarge,
                         ),
@@ -326,17 +353,15 @@ class _HomePageState extends State<HomePage> {
     final theme = Theme.of(context);
     const minSlot = Duration(minutes: 30);
 
-    final dayStart = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      settings.businessStartHour,
+    final dayStart = startOfSiteDay(
+      now,
+      settings,
+      hour: settings.businessStartHour,
     );
-    final dayEnd = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      settings.businessEndHour,
+    final dayEnd = startOfSiteDay(
+      now,
+      settings,
+      hour: settings.businessEndHour,
     );
     final isOutsideHours = !dayEnd.isAfter(dayStart) ||
         now.isBefore(dayStart) ||
@@ -371,8 +396,14 @@ class _HomePageState extends State<HomePage> {
 
     final topFree = freeRooms.take(4).toList();
 
+    final coordinator = context.watch<SyncCoordinator?>();
+    final waitingForInitialSync = _rooms.isEmpty &&
+        coordinator != null &&
+        coordinator.isSyncing &&
+        coordinator.lastSuccessAt == null;
+
     Widget content;
-    if (_loading) {
+    if (_loading || waitingForInitialSync) {
       content = const Text('Loading...');
     } else if (_rooms.isEmpty) {
       content = Text(
@@ -386,7 +417,7 @@ class _HomePageState extends State<HomePage> {
           ? dayStart
           : dayStart.add(const Duration(days: 1));
       content = Text(
-        'Closed. Opens at ${formatTime(context, nextOpen)}.',
+        'Closed. Opens at ${formatTime(context, toSiteWallTime(nextOpen, settings))}.',
         style: theme.textTheme.bodyMedium?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
@@ -400,7 +431,7 @@ class _HomePageState extends State<HomePage> {
         }
       }
       final msg = earliest != null
-          ? 'No rooms free now. Next free at ${formatTime(context, earliest)}.'
+          ? 'No rooms free now. Next free at ${formatTime(context, toSiteWallTime(earliest, settings))}.'
           : 'No rooms free for the rest of the day.';
       content = Text(
         msg,
@@ -418,6 +449,7 @@ class _HomePageState extends State<HomePage> {
               room: entry.room,
               bookings: entry.bookings,
               availability: entry.availability,
+              settings: settings,
               reason: entry.reason,
               uid: uid,
               now: now,
@@ -453,7 +485,7 @@ class _HomePageState extends State<HomePage> {
         await _showAppearanceDialog(context);
       case _HomeMenu.logout:
         final auth = context.read<AuthViewModel>();
-        await auth.logout();
+        await confirmAndSignOut(context);
         if (!context.mounted) return;
         final message = auth.errorMessage ?? auth.infoMessage;
         if (message != null) {
@@ -508,6 +540,7 @@ class _FreeRoomRow extends StatelessWidget {
     required this.room,
     required this.bookings,
     required this.availability,
+    required this.settings,
     required this.reason,
     required this.uid,
     required this.now,
@@ -517,6 +550,7 @@ class _FreeRoomRow extends StatelessWidget {
   final Room room;
   final List<Booking> bookings;
   final RoomAvailability availability;
+  final AppSettings settings;
   final String? reason;
   final String? uid;
   final DateTime now;
@@ -555,7 +589,7 @@ class _FreeRoomRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    '${formatPeople(room.capacity)} · Free until ${formatTime(context, availability.until!)}',
+                    '${formatPeople(room.capacity)} · ${room.location} · Free until ${formatTime(context, toSiteWallTime(availability.until!, settings))}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -587,6 +621,7 @@ class _FreeRoomRow extends StatelessWidget {
           bookedRanges: bookedRanges,
           ownRanges: ownRanges,
           now: now,
+          settings: settings,
         ),
       ],
     );
