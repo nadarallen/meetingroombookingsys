@@ -19,7 +19,12 @@ import '../../../maps/services/open_directions.dart';
 import '../viewmodels/room_map_view_model.dart';
 
 class RoomMapPage extends StatelessWidget {
-  const RoomMapPage({super.key});
+  const RoomMapPage({super.key, bool? hasMapKey}) : _hasMapKey = hasMapKey;
+
+  final bool? _hasMapKey;
+
+  bool get _effectiveHasMapKey =>
+      _hasMapKey ?? const String.fromEnvironment('MAPS_API_KEY').isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -28,13 +33,15 @@ class RoomMapPage extends StatelessWidget {
         localDatabase: context.read<LocalDatabase>(),
         syncManager: context.read<DatabaseSyncManager>(),
       )..load(refreshRemote: false),
-      child: const _RoomMapView(),
+      child: _RoomMapView(hasMapKey: _effectiveHasMapKey),
     );
   }
 }
 
 class _RoomMapView extends StatefulWidget {
-  const _RoomMapView();
+  const _RoomMapView({required this.hasMapKey});
+
+  final bool hasMapKey;
 
   @override
   State<_RoomMapView> createState() => _RoomMapViewState();
@@ -114,6 +121,45 @@ class _RoomMapViewState extends State<_RoomMapView>
       for (final room in rooms)
         if (isRoomBookedNow(room.id, vm.bookings, now)) room.id,
     };
+
+    if (!widget.hasMapKey) {
+      return Scaffold(
+        appBar: const _RoomMapAppBar(),
+        body: ListView.separated(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          itemCount: rooms.length,
+          separatorBuilder: (_, __) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            final room = rooms[index];
+            final isBooked = booked.contains(room.id);
+            return ListTile(
+              title: Text(room.name),
+              subtitle:
+                  Text('${formatPeople(room.capacity)} · ${room.location}'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  StatusBadge(
+                    icon: isBooked
+                        ? Icons.event_busy
+                        : Icons.check_circle_outline,
+                    label: isBooked ? 'Booked' : 'Free',
+                    tone: isBooked ? StatusTone.bad : StatusTone.good,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  OutlinedButton.icon(
+                    onPressed: () => openDirections(context, room),
+                    icon: const Icon(Icons.directions, size: 18),
+                    label: const Text('Directions'),
+                  ),
+                ],
+              ),
+              onTap: () => context.push('/rooms/${room.id}'),
+            );
+          },
+        ),
+      );
+    }
 
     final initialRoom = _selectedRoom ?? rooms.first;
     final initialCamera = CameraPosition(

@@ -5,7 +5,10 @@ import 'package:flutter/foundation.dart';
 
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
+import '../../../../core/database/models/app_settings.dart';
+import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
+import '../../../../core/utils/room_availability.dart';
 import '../../../../shared/services/storage_service.dart';
 
 class RoomListViewModel extends ChangeNotifier {
@@ -13,38 +16,140 @@ class RoomListViewModel extends ChangeNotifier {
     required LocalDatabase localDatabase,
     required DatabaseSyncManager syncManager,
     required StorageService storageService,
+    DateTime Function()? clock,
   })  : _localDatabase = localDatabase,
         _syncManager = syncManager,
-        _storageService = storageService;
+        _storageService = storageService,
+        _clock = clock ?? DateTime.now;
 
   final LocalDatabase _localDatabase;
   final DatabaseSyncManager _syncManager;
   final StorageService _storageService;
+  final DateTime Function() _clock;
   final Random _random = Random();
 
   final List<Room> _rooms = <Room>[];
+  final List<Booking> _bookings = <Booking>[];
+  AppSettings _settings = AppSettings.defaults();
   bool _loading = false;
   String? _error;
   bool _creating = false;
   final Set<String> _deleting = <String>{};
   String _searchQuery = '';
+  bool _freeNowOnly = false;
+  int? _minCapacity;
+  final Set<String> _selectedAmenities = <String>{};
 
+  DateTime get now => _clock();
+  AppSettings get settings => _settings;
   List<Room> get rooms => _filteredRooms;
+  List<Room> get allRooms => List.unmodifiable(_rooms);
   String get searchQuery => _searchQuery;
+  bool get freeNowOnly => _freeNowOnly;
+  int? get minCapacity => _minCapacity;
+  Set<String> get selectedAmenities => Set.unmodifiable(_selectedAmenities);
+
+  List<String> get availableAmenities {
+    final set = <String>{};
+    for (final room in _rooms) {
+      set.addAll(room.amenityIds);
+    }
+    final list = set.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
+  bool get hasActiveFilters =>
+      _searchQuery.trim().isNotEmpty ||
+      _freeNowOnly ||
+      _minCapacity != null ||
+      _selectedAmenities.isNotEmpty;
+
+  List<Booking> bookingsForRoom(String roomId) =>
+      _bookings.where((b) => b.roomId == roomId).toList(growable: false);
+
+  RoomAvailability availabilityFor(Room room) => evaluateRoomAvailability(
+        bookings: bookingsForRoom(room.id),
+        settings: _settings,
+        now: _clock(),
+      );
 
   List<Room> get _filteredRooms {
-    if (_searchQuery.isEmpty) return List.unmodifiable(_rooms);
-    final query = _searchQuery.toLowerCase();
-    return List.unmodifiable(_rooms.where((room) {
-      return room.name.toLowerCase().contains(query) ||
-          room.location.toLowerCase().contains(query) ||
-          (room.description?.toLowerCase().contains(query) ?? false);
-    }).toList());
+    final query = _searchQuery.trim().toLowerCase();
+    final filtered = _rooms.where((room) {
+      if (query.isNotEmpty) {
+        final matchesQuery = room.name.toLowerCase().contains(query) ||
+            room.location.toLowerCase().contains(query) ||
+            (room.description?.toLowerCase().contains(query) ?? false);
+        if (!matchesQuery) return false;
+      }
+      if (_minCapacity != null && room.capacity < _minCapacity!) {
+        return false;
+      }
+      if (_selectedAmenities.isNotEmpty &&
+          !_selectedAmenities.every(room.amenityIds.contains)) {
+        return false;
+      }
+      if (_freeNowOnly &&
+          availabilityFor(room).status != RoomAvailabilityStatus.free) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    filtered.sort((a, b) {
+      final aFree = availabilityFor(a).status == RoomAvailabilityStatus.free;
+      final bFree = availabilityFor(b).status == RoomAvailabilityStatus.free;
+      if (aFree != bFree) return aFree ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+    return List.unmodifiable(filtered);
   }
 
   void setSearchQuery(String query) {
     _searchQuery = query;
     notifyListeners();
+  }
+
+  void toggleFreeNow() {
+    _freeNowOnly = !_freeNowOnly;
+    notifyListeners();
+  }
+
+  void setMinCapacity(int? capacity) {
+    _minCapacity = _minCapacity == capacity ? null : capacity;
+    notifyListeners();
+  }
+
+  void toggleAmenity(String amenity) {
+    if (_selectedAmenities.contains(amenity)) {
+      _selectedAmenities.remove(amenity);
+    } else {
+      _selectedAmenities.add(amenity);
+    }
+    notifyListeners();
+  }
+
+  void clearAllFilters() {
+    _searchQuery = '';
+    _freeNowOnly = false;
+    _minCapacity = null;
+    _selectedAmenities.clear();
+    notifyListeners();
+  }
+
+  /// Plain-language suggestion for which filter to loosen when nothing matches.
+  String get emptyFilterHint {
+    final active = <String>[];
+    if (_freeNowOnly) active.add('"Free now"');
+    if (_minCapacity != null) active.add('"$_minCapacity+" capacity');
+    if (_selectedAmenities.isNotEmpty) {
+      active.add('amenity (${_selectedAmenities.join(', ')})');
+    }
+    if (_searchQuery.trim().isNotEmpty) active.add('search text');
+    if (active.isEmpty) return 'No rooms match.';
+    return 'Try loosening ${active.join(' or ')} to see more rooms.';
   }
 
   bool get loading => _loading;
@@ -61,11 +166,17 @@ class RoomListViewModel extends ChangeNotifier {
     }
     try {
       final results = await _localDatabase.getRooms();
+      final bookings = await _localDatabase.getBookings();
+      final settings = AppSettings.defaults();
       debugPrint('Loaded ${results.length} rooms from database');
       _rooms
         ..clear()
         ..addAll(results)
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _bookings
+        ..clear()
+        ..addAll(bookings);
+      _settings = settings;
       debugPrint('Rooms after sorting: ${_rooms.map((r) => r.name).toList()}');
     } catch (e) {
       debugPrint('Error loading rooms: $e');

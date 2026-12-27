@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/core/database/models/room.dart';
 import 'package:meeting_room_booking/features/auth/presentation/pages/login_page.dart';
+import 'package:meeting_room_booking/features/rooms/presentation/pages/room_detail_page.dart';
 import 'package:meeting_room_booking/features/rooms/presentation/pages/room_list_page.dart';
 import 'package:meeting_room_booking/shared/services/storage_service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -22,6 +24,11 @@ void main() {
   Future<void> pump(WidgetTester tester, List<Room> rooms) async {
     final db = _MockLocalDatabase();
     when(() => db.getRooms()).thenAnswer((_) async => rooms);
+    when(() => db.getBookings()).thenAnswer((_) async => const <Booking>[]);
+    when(() => db.getRoomById(any())).thenAnswer((inv) async =>
+        rooms.where((r) => r.id == inv.positionalArguments[0]).firstOrNull);
+    when(() => db.getBookings(roomId: any(named: 'roomId')))
+        .thenAnswer((_) async => const <Booking>[]);
     await pumpWithProviders(
       tester,
       const RoomListPage(),
@@ -32,22 +39,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('details offer Book room and Directions', (tester) async {
+  testWidgets('compact row shows capacity and location', (tester) async {
     useSmallPhone(tester);
     await pump(tester, [aRoom(capacity: 1)]);
 
     expect(find.text('Available'), findsNothing);
-    expect(find.text('1 person'), findsOneWidget);
-    await tester.tap(find.text('Boardroom Alpha'));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('1 people · '), findsOneWidget);
+    expect(find.text('Boardroom Alpha'), findsOneWidget);
+  });
 
-    expect(find.text('Book room'), findsOneWidget);
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(
-      find.descendant(
-          of: find.byType(BottomSheet), matching: find.text('Directions')),
-      findsOneWidget,
-    );
+  testWidgets('two panes at 1000 dp shows list and RoomDetailPage side by side',
+      (tester) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pump(tester, [aRoom(capacity: 6)]);
+    expect(find.byType(RoomDetailPage), findsOneWidget);
+    expect(find.text('Schedule'), findsOneWidget);
   });
 
   testWidgets('long names at 200% text do not overflow', (tester) async {
@@ -76,9 +86,9 @@ void main() {
     await pump(tester, [aRoom()]);
     await tester.enterText(find.byType(TextField), 'zzz');
     await tester.pumpAndSettle();
-    expect(find.text('No rooms match your search'), findsOneWidget);
+    expect(find.text('No rooms match'), findsOneWidget);
 
-    await tester.tap(find.text('Clear'));
+    await tester.tap(find.text('Clear filters'));
     await tester.pumpAndSettle();
     expect(find.text('Boardroom Alpha'), findsOneWidget);
   });

@@ -34,6 +34,7 @@ void main() {
     final auth = AuthViewModel(repo, prefs)..init();
     final db = _MockLocalDatabase();
     when(() => db.getRooms()).thenAnswer((_) async => [aRoom()]);
+    when(() => db.getRoomById('room-1')).thenAnswer((_) async => aRoom());
     when(() => db.getBookings(roomId: any(named: 'roomId')))
         .thenAnswer((_) async => []);
     final router = AppRouter(auth).router;
@@ -112,7 +113,15 @@ void main() {
     await tester.tap(destination('Rooms'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Book'));
+    await tester.tap(find.text('Boardroom Alpha'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(ChoiceChip).at(1));
+    await tester.pumpAndSettle();
+
+    final freeSlot = find.textContaining('Free,').first;
+    await tester.ensureVisible(freeSlot);
+    await tester.tap(freeSlot);
     await tester.pumpAndSettle();
 
     final page = tester.widget<NewBookingPage>(find.byType(NewBookingPage));

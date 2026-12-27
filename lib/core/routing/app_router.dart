@@ -10,6 +10,7 @@ import '../../features/bookings/presentation/pages/booking_list_page.dart';
 import '../../features/bookings/presentation/pages/new_booking_page.dart';
 import '../../features/bookings/presentation/viewmodels/booking_view_model.dart';
 import '../../features/home/presentation/pages/home_page.dart';
+import '../../features/rooms/presentation/pages/room_detail_page.dart';
 import '../../features/rooms/presentation/pages/room_list_page.dart';
 import '../../features/rooms/presentation/pages/room_map_page.dart';
 import '../../features/chat/presentation/pages/chat_page.dart';
@@ -88,6 +89,13 @@ class AppRouter {
                     path: 'map',
                     parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => const RoomMapPage(),
+                  ),
+                  GoRoute(
+                    path: ':roomId',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => RoomDetailPage(
+                      roomId: state.pathParameters['roomId']!,
+                    ),
                   ),
                 ],
               ),

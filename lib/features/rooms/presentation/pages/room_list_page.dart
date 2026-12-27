@@ -13,14 +13,15 @@ import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/room.dart';
 import '../../../../core/database/sync_refresh_mixin.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/app_error.dart';
 import '../../../../shared/widgets/app_loading.dart';
 import '../../../../shared/widgets/empty_state.dart';
 import '../../../../shared/services/storage_service.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
-import '../../../maps/services/open_directions.dart';
 import '../viewmodels/room_list_view_model.dart';
+import '../widgets/room_filter_chips.dart';
+import '../widgets/room_list_tile.dart';
+import 'room_detail_page.dart';
 
 class RoomListPage extends StatelessWidget {
   const RoomListPage({super.key});
@@ -48,6 +49,7 @@ class _RoomListView extends StatefulWidget {
 class _RoomListViewState extends State<_RoomListView>
     with SyncRefreshMixin<_RoomListView> {
   late final TextEditingController _searchController;
+  String? _selectedRoomId;
 
   @override
   Future<void> onSyncCompleted() async {
@@ -100,6 +102,7 @@ class _RoomListViewState extends State<_RoomListView>
     final vm = context.watch<RoomListViewModel>();
     final auth = context.watch<AuthViewModel>();
     final isAdmin = auth.user?.isAdmin ?? false;
+    final currentUserId = auth.user?.uid;
 
     // Keep search controller in sync with view model
     _syncSearchController(vm);
@@ -117,6 +120,12 @@ class _RoomListViewState extends State<_RoomListView>
       appBar: AppBar(
         title: const Text('Meeting Rooms'),
         actions: [
+          if (isAdmin)
+            IconButton(
+              tooltip: 'Add room',
+              onPressed: vm.creating ? null : () => _showAddRoomDialog(context),
+              icon: const Icon(Icons.add),
+            ),
           IconButton(
             tooltip: 'View map',
             onPressed: () => context.push('/rooms/map'),
@@ -152,73 +161,119 @@ class _RoomListViewState extends State<_RoomListView>
             ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                labelText: 'Search rooms',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: vm.searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        tooltip: 'Clear search',
-                        onPressed: _clearSearch,
-                      )
-                    : null,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 840;
+          final listPane = Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.md,
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    labelText: 'Search rooms',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: vm.searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            tooltip: 'Clear search',
+                            onPressed: _clearSearch,
+                          )
+                        : null,
+                  ),
+                ),
               ),
-            ),
-          ),
-          // Room List
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: pullToRefresh,
-              child: vm.rooms.isEmpty
-                  ? LayoutBuilder(
-                      builder: (context, constraints) => ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          SizedBox(
-                            height: constraints.maxHeight,
-                            child: _buildEmptyState(
-                              context,
-                              vm.searchQuery,
-                              isAdmin,
-                            ),
+              RoomFilterChips(vm: vm),
+              const SizedBox(height: AppSpacing.xs),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: pullToRefresh,
+                  child: vm.rooms.isEmpty
+                      ? LayoutBuilder(
+                          builder: (context, listConstraints) => ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              SizedBox(
+                                height: listConstraints.maxHeight,
+                                child: _buildEmptyState(
+                                  context,
+                                  vm,
+                                  isAdmin,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        )
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+                          itemCount: vm.rooms.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final room = vm.rooms[index];
+                            return RoomListTile(
+                              room: room,
+                              availability: vm.availabilityFor(room),
+                              bookings: vm.bookingsForRoom(room.id),
+                              settings: vm.settings,
+                              now: vm.now,
+                              currentUserId: currentUserId,
+                              selected: isWide && _selectedRoomId == room.id,
+                              onTap: () {
+                                if (isWide) {
+                                  setState(() => _selectedRoomId = room.id);
+                                } else {
+                                  context.push('/rooms/${room.id}');
+                                }
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ),
+            ],
+          );
+
+          if (!isWide) {
+            return listPane;
+          }
+
+          final effectiveSelectedId = _selectedRoomId ??
+              (vm.rooms.isNotEmpty ? vm.rooms.first.id : null);
+          final selectedRoom = effectiveSelectedId == null
+              ? null
+              : vm.rooms.where((r) => r.id == effectiveSelectedId).firstOrNull;
+
+          return Row(
+            children: [
+              SizedBox(width: 380, child: listPane),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: selectedRoom == null
+                    ? const Center(
+                        child: Text('Select a room to view its schedule.'),
+                      )
+                    : RoomDetailPage(
+                        key: ValueKey(selectedRoom.id),
+                        roomId: selectedRoom.id,
+                        embedded: true,
+                        onEditRoom: isAdmin
+                            ? () => _showEditRoomDialog(context, selectedRoom)
+                            : null,
+                        onDeleteRoom: isAdmin
+                            ? () => _confirmDelete(context, selectedRoom)
+                            : null,
                       ),
-                    )
-                  : ListView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                      itemCount: vm.rooms.length,
-                      itemBuilder: (context, index) {
-                        final room = vm.rooms[index];
-                        final deleting = vm.isDeleting(room.id);
-                        return _buildRoomCard(context, room, deleting, isAdmin);
-                      },
-                    ),
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
-      floatingActionButton: isAdmin
-          ? FloatingActionButton.extended(
-              onPressed: vm.creating ? null : () => _showAddRoomDialog(context),
-              icon: vm.creating
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.add),
-              label: Text(vm.creating ? 'Saving...' : 'Add Room'),
-            )
-          : null,
-      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
   }
 
@@ -478,14 +533,16 @@ class _RoomListViewState extends State<_RoomListView>
     }
   }
 
-  Widget _buildEmptyState(BuildContext context, String query, bool isAdmin) {
-    if (query.isNotEmpty) {
+  Widget _buildEmptyState(
+      BuildContext context, RoomListViewModel vm, bool isAdmin) {
+    if (vm.hasActiveFilters) {
       return EmptyState(
         icon: Icons.search_off,
-        title: 'No rooms match your search',
+        title: 'No rooms match',
+        body: vm.emptyFilterHint,
         action: OutlinedButton(
-          onPressed: _clearSearch,
-          child: const Text('Clear'),
+          onPressed: vm.clearAllFilters,
+          child: const Text('Clear filters'),
         ),
       );
     }
@@ -496,207 +553,12 @@ class _RoomListViewState extends State<_RoomListView>
     );
   }
 
-  void _book(Room room) {
-    context.push(Uri(
-      path: '/bookings/new',
-      queryParameters: {'roomId': room.id},
-    ).toString());
-  }
-
-  Future<void> _showDetails(Room room) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => _RoomDetails(
-        room: room,
-        onBook: () {
-          Navigator.of(sheetContext).pop();
-          _book(room);
-        },
-        onDirections: () {
-          Navigator.of(sheetContext).pop();
-          openDirections(context, room);
-        },
-      ),
-    );
-  }
-
-  Widget _buildRoomCard(
-      BuildContext context, Room room, bool deleting, bool isAdmin) {
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    // The thumbnail gives way to the text at large text sizes.
-    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final imageUrl = room.imageUrl;
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: AppSpacing.md),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _showDetails(room),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (!largeText) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(AppSpacing.sm),
-                      child: imageUrl != null && imageUrl.isNotEmpty
-                          ? Image.network(
-                              imageUrl,
-                              width: 56,
-                              height: 56,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  _buildRoomImagePlaceholder(context),
-                            )
-                          : _buildRoomImagePlaceholder(context),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(room.name, style: theme.textTheme.titleMedium),
-                        Text(formatPeople(room.capacity), style: muted),
-                        Text(room.location, style: muted),
-                      ],
-                    ),
-                  ),
-                  if (isAdmin && deleting)
-                    const Padding(
-                      padding: EdgeInsets.all(AppSpacing.md),
-                      child: SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          semanticsLabel: 'Deleting room',
-                        ),
-                      ),
-                    )
-                  else if (isAdmin)
-                    PopupMenuButton<String>(
-                      tooltip: 'Room actions',
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(value: 'edit', child: Text('Edit')),
-                        PopupMenuItem(value: 'delete', child: Text('Delete')),
-                      ],
-                      onSelected: (value) {
-                        if (value == 'edit') {
-                          _showEditRoomDialog(context, room);
-                        } else {
-                          _confirmDelete(context, room);
-                        }
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Wrap(
-                  spacing: AppSpacing.sm,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () => openDirections(context, room),
-                      icon: const Icon(Icons.directions),
-                      label: const Text('Directions'),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => _book(room),
-                      icon: const Icon(Icons.event_available),
-                      label: const Text('Book'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRoomImagePlaceholder(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 56,
-      height: 56,
-      color: scheme.surfaceContainerHighest,
-      child: Icon(
-        Icons.meeting_room_outlined,
-        color: scheme.onSurfaceVariant,
-      ),
-    );
-  }
-
   Future<void> _showEditRoomDialog(BuildContext context, Room room) async {
     await showDialog<void>(
       context: context,
       builder: (context) => ChangeNotifierProvider.value(
         value: context.read<RoomListViewModel>(),
         child: _EditRoomDialog(room: room),
-      ),
-    );
-  }
-}
-
-class _RoomDetails extends StatelessWidget {
-  const _RoomDetails({
-    required this.room,
-    required this.onBook,
-    required this.onDirections,
-  });
-
-  final Room room;
-  final VoidCallback onBook;
-  final VoidCallback onDirections;
-
-  @override
-  Widget build(BuildContext context) {
-    final description = room.description;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child:
-                Text(room.name, style: Theme.of(context).textTheme.titleLarge),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(formatPeople(room.capacity)),
-          Text(room.location),
-          if (description != null && description.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Text(description),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          ElevatedButton.icon(
-            onPressed: onBook,
-            icon: const Icon(Icons.event_available),
-            label: const Text('Book room'),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          OutlinedButton.icon(
-            onPressed: onDirections,
-            icon: const Icon(Icons.directions),
-            label: const Text('Directions'),
-          ),
-        ],
       ),
     );
   }

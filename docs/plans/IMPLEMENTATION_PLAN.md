@@ -531,7 +531,7 @@ Rules for all tasks: works at 360 dp and 200% text, in dark mode, with TalkBack 
 - Files (owned): `lib/core/theme/**`, `lib/shared/widgets/**`, `lib/core/utils/**`, `lib/features/home/**`, related tests.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 
-### [ ] M8-02 Rooms and the room page
+### [x] M8-02 Rooms and the room page
 - Files (owned): `lib/features/rooms/**`, `lib/features/maps/**`, `lib/core/routing/app_router.dart`, related tests.
 - Acceptance: as M8-01.
 
