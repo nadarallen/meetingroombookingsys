@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/config/api_config.dart';
 import 'core/database/database_sync_manager.dart';
-import 'core/database/firestore_service.dart';
+import 'core/network/remote_api.dart';
 import 'core/database/local_database.dart';
 import 'core/database/sync_coordinator.dart';
 import 'core/network/api_client.dart';
@@ -40,15 +40,17 @@ Future<void> main() async {
   );
   final authRepository = AuthRepositoryImpl(apiClient, sessionStore);
   final localDatabase = LocalDatabase.instance;
-  final firestoreService = FirestoreService();
+  final remoteApi = RemoteApi(apiClient);
   final storageService = StorageService();
   final aiChatService = AiChatService();
+  late final AuthViewModel authViewModel;
   final syncManager = DatabaseSyncManager(
     localDatabase: localDatabase,
-    remoteService: firestoreService,
+    remoteApi: remoteApi,
+    isAdmin: () => authViewModel.isAdmin,
   );
   late final SyncCoordinator syncCoordinator;
-  final authViewModel = AuthViewModel(
+  authViewModel = AuthViewModel(
     authRepository,
     prefs,
     onLogout: () => syncCoordinator.handleLogout(),
@@ -66,9 +68,9 @@ Future<void> main() async {
         ChangeNotifierProvider(create: (_) => ThemeNotifier(prefs)..load()),
         ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
         Provider<DatabaseSyncManager>.value(value: syncManager),
-        Provider<SyncCoordinator>.value(value: syncCoordinator),
+        ChangeNotifierProvider<SyncCoordinator>.value(value: syncCoordinator),
         Provider<LocalDatabase>.value(value: localDatabase),
-        Provider<FirestoreService>.value(value: firestoreService),
+        Provider<RemoteApi>.value(value: remoteApi),
         Provider<StorageService>.value(value: storageService),
         Provider<AiChatService>.value(value: aiChatService),
       ],

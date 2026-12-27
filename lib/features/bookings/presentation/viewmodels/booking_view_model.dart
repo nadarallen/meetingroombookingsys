@@ -1,10 +1,10 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../core/network/api_client.dart';
+import '../../../../core/database/booking_exceptions.dart';
 import '../../../../core/database/booking_validator.dart';
 import '../../../../core/database/database_sync_manager.dart';
-import '../../../../core/database/firestore_service.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/booking.dart' as db;
 
@@ -94,6 +94,12 @@ class BookingViewModel extends ChangeNotifier {
     try {
       _error = null;
       await _syncManager.createBooking(booking);
+      final saved = await _localDatabase.getBookingById(booking.id);
+      if (saved != null && saved.syncStatus == db.SyncStatus.pendingUp) {
+        _infoMessage =
+            "Saved on this device. It will sync when you're back online.";
+        _onOfflineSave?.call();
+      }
       await load(roomId: _activeRoomId ?? roomId);
       return true;
     } on BookingValidationException catch (e) {
@@ -104,11 +110,14 @@ class BookingViewModel extends ChangeNotifier {
       _error = e.message;
       notifyListeners();
       return false;
-    } on FirebaseException catch (e) {
-      return _handleFirebaseWriteError(
-        e,
-        reloadRoomId: _activeRoomId ?? roomId,
-      );
+    } on ApiException catch (e) {
+      _error = e.code == 'forbidden'
+          ? 'You do not have permission to create this booking.'
+          : (e.message.isNotEmpty
+              ? e.message
+              : 'Unable to create booking. Please try again.');
+      notifyListeners();
+      return false;
     } catch (_) {
       _error = 'Unable to create booking. Please try again.';
       notifyListeners();
@@ -154,6 +163,12 @@ class BookingViewModel extends ChangeNotifier {
     try {
       _error = null;
       await _syncManager.updateBooking(updatedBooking);
+      final saved = await _localDatabase.getBookingById(updatedBooking.id);
+      if (saved != null && saved.syncStatus == db.SyncStatus.pendingUp) {
+        _infoMessage =
+            "Saved on this device. It will sync when you're back online.";
+        _onOfflineSave?.call();
+      }
       await load(roomId: _activeRoomId ?? roomId);
       return true;
     } on BookingValidationException catch (e) {
@@ -164,11 +179,14 @@ class BookingViewModel extends ChangeNotifier {
       _error = e.message;
       notifyListeners();
       return false;
-    } on FirebaseException catch (e) {
-      return _handleFirebaseWriteError(
-        e,
-        reloadRoomId: _activeRoomId ?? roomId,
-      );
+    } on ApiException catch (e) {
+      _error = e.code == 'forbidden'
+          ? 'You do not have permission to update this booking.'
+          : (e.message.isNotEmpty
+              ? e.message
+              : 'Unable to update booking. Please try again.');
+      notifyListeners();
+      return false;
     } catch (_) {
       _error = 'Unable to update booking. Please try again.';
       notifyListeners();
@@ -182,10 +200,22 @@ class BookingViewModel extends ChangeNotifier {
       _error = null;
       await _syncManager.updateBookingStatus(
           bookingId, db.BookingStatus.cancelled);
+      final saved = await _localDatabase.getBookingById(bookingId);
+      if (saved != null && saved.syncStatus == db.SyncStatus.pendingUp) {
+        _infoMessage =
+            "Saved on this device. It will sync when you're back online.";
+        _onOfflineSave?.call();
+      }
       await load(roomId: _activeRoomId);
       return true;
-    } on FirebaseException catch (e) {
-      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } on BookingValidationException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } on BookingConflictException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
     } catch (_) {
       _error = 'Unable to cancel booking. Please try again.';
       notifyListeners();
@@ -201,8 +231,14 @@ class BookingViewModel extends ChangeNotifier {
           bookingId, db.BookingStatus.confirmed);
       await load(roomId: _activeRoomId);
       return true;
-    } on FirebaseException catch (e) {
-      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } on BookingValidationException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } on BookingConflictException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
     } catch (_) {
       _error = 'Unable to approve booking. Please try again.';
       notifyListeners();
@@ -218,8 +254,14 @@ class BookingViewModel extends ChangeNotifier {
           bookingId, db.BookingStatus.rejected);
       await load(roomId: _activeRoomId);
       return true;
-    } on FirebaseException catch (e) {
-      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } on BookingValidationException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } on BookingConflictException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
     } catch (_) {
       _error = 'Unable to reject booking. Please try again.';
       notifyListeners();
@@ -250,10 +292,6 @@ class BookingViewModel extends ChangeNotifier {
       return false;
     }
     if (clock.isAfter(windowEnd)) {
-      try {
-        await _syncManager.updateBookingStatus(
-            bookingId, db.BookingStatus.noShow);
-      } catch (_) {}
       await load(roomId: _activeRoomId);
       _error = 'Check-in window has closed.';
       notifyListeners();
@@ -265,40 +303,19 @@ class BookingViewModel extends ChangeNotifier {
       await _syncManager.checkInBooking(bookingId, now: clock);
       await load(roomId: _activeRoomId);
       return true;
-    } on FirebaseException catch (e) {
-      return _handleFirebaseWriteError(e, reloadRoomId: _activeRoomId);
+    } on BookingValidationException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } on BookingConflictException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
     } catch (_) {
       _error = 'Unable to check in. Please try again.';
       notifyListeners();
       return false;
     }
-  }
-
-  Future<void> reconcileBookings({DateTime? now}) async {
-    await _syncManager.reconcileBookingLifecycles(
-      userId: _currentUserId(),
-      now: now,
-    );
-    await load(roomId: _activeRoomId);
-  }
-
-  Future<bool> _handleFirebaseWriteError(
-    FirebaseException e, {
-    String? reloadRoomId,
-  }) async {
-    if (e.code == 'permission-denied' || e.code == 'unauthenticated') {
-      _error = e.code == 'permission-denied'
-          ? 'You do not have permission to perform this action.'
-          : 'Please sign in again.';
-      notifyListeners();
-      return false;
-    }
-    _error = null;
-    _infoMessage =
-        "Saved on this device. It will sync when you're back online.";
-    _onOfflineSave?.call();
-    await load(roomId: reloadRoomId);
-    return true;
   }
 
   void clearError() {

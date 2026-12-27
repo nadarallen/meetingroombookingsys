@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:meeting_room_booking/core/database/firestore_service.dart';
+import 'package:meeting_room_booking/core/database/booking_exceptions.dart';
 import 'package:meeting_room_booking/core/database/slot_day.dart';
 
 void main() {

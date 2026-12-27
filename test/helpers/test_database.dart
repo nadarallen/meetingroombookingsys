@@ -1,4 +1,3 @@
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -14,6 +13,3 @@ LocalDatabase testWidgetLocalDatabase() {
   sqfliteFfiInit();
   return LocalDatabase.forTesting(factory: databaseFactoryFfiNoIsolate);
 }
-
-/// Returns a fresh [FakeFirebaseFirestore] instance for offline tests.
-FakeFirebaseFirestore fakeFirestore() => FakeFirebaseFirestore();

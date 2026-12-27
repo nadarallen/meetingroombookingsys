@@ -279,7 +279,9 @@ class _BookingCard extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                booking.title ?? 'Untitled Booking',
+                (booking.title?.trim().isNotEmpty == true)
+                    ? booking.title!
+                    : 'Booked',
                 style: theme.textTheme.titleMedium,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,

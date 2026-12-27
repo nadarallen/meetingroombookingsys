@@ -1,8 +1,7 @@
-import 'firestore_service.dart';
+import 'booking_exceptions.dart';
 
-/// Fixed site UTC offset (UTC+05:30).
-/// Must equal the offset in firestore.rules.
-const Duration siteUtcOffset = Duration(minutes: 330);
+const int defaultSiteUtcOffsetMinutes = 330;
+const Duration siteUtcOffset = Duration(minutes: defaultSiteUtcOffsetMinutes);
 const int slotMinutes = 15;
 const int slotsPerDay = 96;
 
@@ -11,8 +10,13 @@ const int slotsPerDay = 96;
 class SlotDay {
   const SlotDay({required this.day, required this.slots});
 
-  factory SlotDay.of(DateTime start, DateTime end) {
-    final (:day, :lo, :hi) = _bounds(start, end);
+  factory SlotDay.of(
+    DateTime start,
+    DateTime end, {
+    int siteUtcOffsetMinutes = defaultSiteUtcOffsetMinutes,
+  }) {
+    final (:day, :lo, :hi) =
+        _bounds(start, end, siteUtcOffsetMinutes: siteUtcOffsetMinutes);
     if (hi > slotsPerDay) {
       throw BookingCrossesMidnightException();
     }
@@ -25,17 +29,31 @@ class SlotDay {
   final int day;
   final List<int> slots;
 
-  static bool crossesMidnight(DateTime start, DateTime end) =>
-      _bounds(start, end).hi > slotsPerDay;
+  static bool crossesMidnight(
+    DateTime start,
+    DateTime end, {
+    int siteUtcOffsetMinutes = defaultSiteUtcOffsetMinutes,
+  }) =>
+      _bounds(start, end, siteUtcOffsetMinutes: siteUtcOffsetMinutes).hi >
+      slotsPerDay;
 
-  static int slotCount(DateTime start, DateTime end) {
-    final (:day, :lo, :hi) = _bounds(start, end);
+  static int slotCount(
+    DateTime start,
+    DateTime end, {
+    int siteUtcOffsetMinutes = defaultSiteUtcOffsetMinutes,
+  }) {
+    final (:day, :lo, :hi) =
+        _bounds(start, end, siteUtcOffsetMinutes: siteUtcOffsetMinutes);
     return hi - lo;
   }
 
-  static ({int day, int lo, int hi}) _bounds(DateTime start, DateTime end) {
+  static ({int day, int lo, int hi}) _bounds(
+    DateTime start,
+    DateTime end, {
+    int siteUtcOffsetMinutes = defaultSiteUtcOffsetMinutes,
+  }) {
     const slotMs = slotMinutes * 60000;
-    final offsetMs = siteUtcOffset.inMilliseconds;
+    final offsetMs = siteUtcOffsetMinutes * 60000;
     final startSiteMs = start.millisecondsSinceEpoch + offsetMs;
     final endSiteMs = end.millisecondsSinceEpoch + offsetMs;
     final firstSlot = startSiteMs ~/ slotMs;

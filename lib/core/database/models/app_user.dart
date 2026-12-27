@@ -136,8 +136,7 @@ class AppUser {
     return parsed ?? DateTime.now();
   }
 
-  /// Firestore returns stored dates as `Timestamp`. Models don't import
-  /// cloud_firestore, so call its `toDate()` dynamically.
+  /// Converts a Timestamp-like object with a `toDate()` method to [DateTime].
   static DateTime? _timestampToDate(dynamic value) {
     if (value is String || value is num) return null;
     try {

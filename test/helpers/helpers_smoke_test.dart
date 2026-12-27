@@ -11,7 +11,7 @@ void main() {
     final versionResult = await db.rawQuery('PRAGMA user_version');
     final version = versionResult.first.values.first as int;
 
-    expect(version, 6);
+    expect(version, 7);
 
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table'",
@@ -23,18 +23,14 @@ void main() {
     );
   });
 
-  test('fake firestore round-trips a doc', () async {
-    final firestore = fakeFirestore();
-    await firestore.collection('rooms').doc('room-1').set({
+  test('fake api stores rooms', () async {
+    final api = FakeApi();
+    api.rooms['room-1'] = {
+      'id': 'room-1',
       'name': 'Boardroom Alpha',
       'capacity': 10,
-    });
+    };
 
-    final snap = await firestore.collection('rooms').doc('room-1').get();
-    expect(snap.exists, isTrue);
-    expect(snap.data(), <String, dynamic>{
-      'name': 'Boardroom Alpha',
-      'capacity': 10,
-    });
+    expect(api.rooms['room-1']?['name'], 'Boardroom Alpha');
   });
 }

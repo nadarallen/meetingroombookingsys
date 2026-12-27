@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/app_user.dart';
 import '../../../../core/database/models/booking.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../features/auth/presentation/viewmodels/auth_view_model.dart';
 
 class UserManagementPage extends StatefulWidget {
@@ -204,6 +206,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                   _toggleActive(user, currentUserId),
                               onViewDetails: () =>
                                   _viewUserDetails(user, stats),
+                              onCreateResetCode: () => _createResetCode(user),
                             );
                           },
                         ),
@@ -384,10 +387,14 @@ class _UserManagementPageState extends State<UserManagementPage> {
           SnackBar(content: Text('$name is now $nextRole.')),
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to update user role.')),
+          SnackBar(
+            content: Text(
+              _friendlyUserError(e, 'Unable to update user role.'),
+            ),
+          ),
         );
       }
     }
@@ -422,10 +429,106 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to update user status.')),
+          SnackBar(
+            content: Text(
+              _friendlyUserError(e, 'Unable to update user status.'),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  String _friendlyUserError(Object error, String fallback) {
+    if (error is ApiException) {
+      if (error.code == 'last_admin') {
+        return 'Cannot change the last active admin.';
+      }
+      if (error.code == 'forbidden') {
+        return 'You cannot perform this action on your own account.';
+      }
+      if (error.message.isNotEmpty) {
+        return error.message;
+      }
+    }
+    return fallback;
+  }
+
+  Future<void> _createResetCode(AppUser user) async {
+    final name = _displayName(user);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Create reset code'),
+        content: Text(
+          'Create a one-time password reset code for $name? '
+          'It expires in 30 minutes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final syncManager = context.read<DatabaseSyncManager>();
+      final result = await syncManager.createPasswordResetCode(user.id);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Password reset code'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Share this code with $name. It is shown only once.'),
+              const SizedBox(height: 12),
+              SelectableText(
+                result.code,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: result.code));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Reset code copied.')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _friendlyUserError(e, 'Unable to create reset code.'),
+            ),
+          ),
         );
       }
     }
@@ -459,6 +562,7 @@ class _UserCard extends StatelessWidget {
     required this.onToggleRole,
     required this.onToggleActive,
     required this.onViewDetails,
+    required this.onCreateResetCode,
   });
 
   final AppUser user;
@@ -468,6 +572,7 @@ class _UserCard extends StatelessWidget {
   final VoidCallback onToggleRole;
   final VoidCallback onToggleActive;
   final VoidCallback onViewDetails;
+  final VoidCallback onCreateResetCode;
 
   @override
   Widget build(BuildContext context) {
@@ -543,6 +648,9 @@ class _UserCard extends StatelessWidget {
               case 'details':
                 onViewDetails();
                 break;
+              case 'reset_code':
+                onCreateResetCode();
+                break;
             }
           },
           itemBuilder: (context) => [
@@ -569,6 +677,16 @@ class _UserCard extends StatelessWidget {
                   Icon(user.isActive ? Icons.person_off : Icons.person),
                   const SizedBox(width: 8),
                   Text(user.isActive ? 'Deactivate' : 'Activate'),
+                ],
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'reset_code',
+              child: Row(
+                children: [
+                  Icon(Icons.lock_reset),
+                  SizedBox(width: 8),
+                  Expanded(child: Text('Create reset code')),
                 ],
               ),
             ),

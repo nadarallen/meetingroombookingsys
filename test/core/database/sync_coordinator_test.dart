@@ -1,21 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
-import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/core/database/sync_coordinator.dart';
 import 'package:meeting_room_booking/features/auth/presentation/viewmodels/auth_view_model.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_helpers.dart';
-
-class _MockFirestoreService extends Mock implements FirestoreService {}
 
 class _FakeTimer implements Timer {
   _FakeTimer(this.delay, this.callback);
@@ -54,14 +49,8 @@ Future<void> _waitUntil(Future<bool> Function() condition) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
-    registerFallbackValue(aBooking());
-    registerFallbackValue(aRoom());
-    registerFallbackValue(BookingStatus.pending);
-  });
-
   late LocalDatabase localDb;
-  late FakeFirebaseFirestore firestore;
+  late FakeApi fakeApi;
   late FakeAuthRepository authRepo;
   late AuthViewModel authVm;
 
@@ -69,7 +58,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final prefs = await SharedPreferences.getInstance();
     localDb = testLocalDatabase();
-    firestore = fakeFirestore();
+    fakeApi = FakeApi();
     authRepo = FakeAuthRepository(emitInitial: false);
     authVm = AuthViewModel(authRepo, prefs)..init();
   });
@@ -82,11 +71,11 @@ void main() {
 
   group('SyncCoordinator', () {
     test('re-syncs on sign-in', () async {
-      final remote = FirestoreService(firestore: firestore);
+      final remote = fakeApi.createRemoteApi();
       await remote.upsertRoom(aRoom(id: 'r-signin', name: 'Sign-In Room'));
       final syncManager = DatabaseSyncManager(
         localDatabase: localDb,
-        remoteService: remote,
+        remoteApi: remote,
       );
       final coordinator = SyncCoordinator(
         syncManager: syncManager,
@@ -110,10 +99,9 @@ void main() {
     });
 
     test('re-syncs on app resume', () async {
-      final remote = FirestoreService(firestore: firestore);
       final syncManager = DatabaseSyncManager(
         localDatabase: localDb,
-        remoteService: remote,
+        remoteApi: fakeApi.createRemoteApi(),
       );
       final coordinator = SyncCoordinator(
         syncManager: syncManager,
@@ -131,7 +119,9 @@ void main() {
       await _waitUntil(() async => syncManager.isInitialized);
       await coordinator.idle;
 
-      await remote.upsertRoom(aRoom(id: 'r-resume', name: 'Resume Room'));
+      fakeApi.rooms['r-resume'] = aRoom(id: 'r-resume', name: 'Resume Room')
+          .toCloudMap()
+        ..['id'] = 'r-resume';
       coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await _waitUntil(() async => (await localDb.getRooms()).isNotEmpty);
       await coordinator.idle;
@@ -143,27 +133,13 @@ void main() {
         'schedules exponential backoff timer when pending rows fail and resets after success',
         () async {
       var online = false;
-      final cloudBookings = <Booking>[];
-      final mockRemote = _MockFirestoreService();
-      when(() => mockRemote.fetchRooms()).thenAnswer((_) async => []);
-      when(() => mockRemote.fetchAmenities()).thenAnswer((_) async => []);
-      when(() => mockRemote.fetchUsers()).thenAnswer((_) async => []);
-      when(() => mockRemote.fetchBookings())
-          .thenAnswer((_) async => List<Booking>.from(cloudBookings));
-      when(() => mockRemote.listenToBookings())
-          .thenAnswer((_) => const Stream.empty());
-      when(() => mockRemote.listenToRooms())
-          .thenAnswer((_) => const Stream.empty());
-      when(() => mockRemote.createBookingWithConflictCheck(any()))
-          .thenAnswer((inv) async {
-        if (!online) {
-          throw FirebaseException(
-            plugin: 'cloud_firestore',
-            code: 'unavailable',
-          );
-        }
-        cloudBookings.add(inv.positionalArguments.single as Booking);
-      });
+      final retryApi = FakeApi()
+        ..onRequest = (_) {
+          if (!online) {
+            throw const SocketException('offline');
+          }
+          return null;
+        };
 
       await localDb.upsertRoom(aRoom(id: 'room-1'));
       await localDb.upsertUser(anAppUser(id: 'user-1'));
@@ -178,7 +154,7 @@ void main() {
       final timers = <_FakeTimer>[];
       final syncManager = DatabaseSyncManager(
         localDatabase: localDb,
-        remoteService: mockRemote,
+        remoteApi: retryApi.createRemoteApi(),
       );
       final coordinator = SyncCoordinator(
         syncManager: syncManager,
@@ -221,10 +197,9 @@ void main() {
     });
 
     test('logout clears local data and cancels pending timer', () async {
-      final remote = FirestoreService(firestore: firestore);
       final syncManager = DatabaseSyncManager(
         localDatabase: localDb,
-        remoteService: remote,
+        remoteApi: fakeApi.createRemoteApi(),
       );
       final timers = <_FakeTimer>[];
       final coordinator = SyncCoordinator(
@@ -261,6 +236,138 @@ void main() {
       expect(await localDb.getRooms(), isEmpty);
       expect(await localDb.getUsers(), isEmpty);
       expect(await localDb.getBookings(), isEmpty);
+    });
+
+    test('logout resets lastSuccessAt and lastTryOffline', () async {
+      final syncManager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteApi: fakeApi.createRemoteApi(),
+      );
+      final coordinator = SyncCoordinator(
+        syncManager: syncManager,
+        authViewModel: authVm,
+        observeLifecycle: false,
+      );
+      addTearDown(() async {
+        coordinator.dispose();
+        await coordinator.idle;
+        await syncManager.dispose();
+      });
+
+      authRepo.emitUser(aUser());
+      coordinator.start();
+      await _waitUntil(() async => coordinator.lastSuccessAt != null);
+      await coordinator.idle;
+
+      expect(coordinator.lastSuccessAt, isNotNull);
+      expect(coordinator.lastErrorWasConnection, isFalse);
+
+      await localDb.upsertRoom(aRoom(id: 'r-tmp'));
+      await authVm.logout();
+      await _waitUntil(() async => (await localDb.getRooms()).isEmpty);
+      await coordinator.idle;
+
+      expect(coordinator.lastSuccessAt, isNull);
+      expect(coordinator.lastErrorWasConnection, isFalse);
+    });
+
+    test('refresh skips within 30s unless force is true', () async {
+      var now = DateTime.utc(2026, 6, 15, 10, 0, 0);
+      var roomCalls = 0;
+      fakeApi.onRequest = (req) {
+        if (req.url.path.endsWith('/rooms')) {
+          roomCalls++;
+        }
+        return null;
+      };
+      final syncManager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteApi: fakeApi.createRemoteApi(),
+      );
+      final coordinator = SyncCoordinator(
+        syncManager: syncManager,
+        authViewModel: authVm,
+        observeLifecycle: false,
+        clock: () => now,
+      );
+      addTearDown(() async {
+        coordinator.dispose();
+        await coordinator.idle;
+        await syncManager.dispose();
+      });
+
+      authRepo.emitUser(aUser());
+      coordinator.start();
+      await _waitUntil(() async => coordinator.lastSuccessAt != null);
+      await coordinator.idle;
+      final initialCalls = roomCalls;
+
+      now = now.add(const Duration(seconds: 10));
+      await coordinator.refresh();
+      expect(roomCalls, initialCalls);
+
+      await coordinator.refresh(force: true);
+      expect(roomCalls, greaterThan(initialCalls));
+    });
+
+    test('sign-in while previous run is in flight queues a new run', () async {
+      final gate = Completer<void>();
+      var gatedOnce = false;
+      fakeApi.onRequest = (req) {
+        if (!gatedOnce && req.url.path.endsWith('/rooms')) {
+          gatedOnce = true;
+          throw const SocketException('offline');
+        }
+        return null;
+      };
+      final syncManager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteApi: fakeApi.createRemoteApi(),
+      );
+      final coordinator = SyncCoordinator(
+        syncManager: syncManager,
+        authViewModel: authVm,
+        observeLifecycle: false,
+      );
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete();
+        coordinator.dispose();
+        await coordinator.idle;
+        await syncManager.dispose();
+      });
+
+      authRepo.emitUser(aUser(uid: 'u-1'));
+      coordinator.start();
+      await _waitUntil(() async => gatedOnce);
+      authRepo.emitUser(null);
+      authRepo.emitUser(aUser(uid: 'u-2'));
+      await _waitUntil(() async => syncManager.isInitialized);
+      await coordinator.idle;
+      expect(syncManager.isInitialized, isTrue);
+    });
+
+    test('does not notifyListeners after dispose', () async {
+      final syncManager = DatabaseSyncManager(
+        localDatabase: localDb,
+        remoteApi: fakeApi.createRemoteApi(),
+      );
+      final coordinator = SyncCoordinator(
+        syncManager: syncManager,
+        authViewModel: authVm,
+        observeLifecycle: false,
+      );
+      addTearDown(() async {
+        await coordinator.idle;
+        await syncManager.dispose();
+      });
+
+      var notifications = 0;
+      coordinator.addListener(() => notifications++);
+      coordinator.dispose();
+      final countAtDispose = notifications;
+
+      await coordinator.triggerSync();
+      expect(notifications, countAtDispose);
     });
   });
 }

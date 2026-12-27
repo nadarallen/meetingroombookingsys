@@ -77,9 +77,10 @@ class Amenity {
       description: map['description'] as String?,
       icon: map['icon'] as String?,
       metadata: (map['metadata'] as Map<String, dynamic>?) ?? const {},
-      updatedAt: (map['updatedAt'] as DateTime?) ??
-          DateTime.tryParse(map['updatedAt']?.toString() ?? '') ??
-          DateTime.now(),
+      updatedAt: map['updatedAt'] is DateTime
+          ? map['updatedAt'] as DateTime
+          : DateTime.tryParse(map['updatedAt']?.toString() ?? '') ??
+              DateTime.now(),
     );
   }
 

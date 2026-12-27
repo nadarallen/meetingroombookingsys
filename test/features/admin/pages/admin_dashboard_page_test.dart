@@ -1,10 +1,9 @@
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
-import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
+import 'package:meeting_room_booking/core/network/remote_api.dart';
 import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/admin/presentation/pages/admin_analytics_page.dart';
@@ -33,8 +32,8 @@ Future<void> openActionsFor(WidgetTester tester, String name) async {
 
 void main() {
   late LocalDatabase localDb;
-  late FakeFirebaseFirestore firestore;
-  late FirestoreService remoteService;
+  late FakeApi fakeApi;
+  late RemoteApi remoteApi;
   late DatabaseSyncManager syncManager;
   late FakeAuthRepository authRepo;
   late AuthViewModel authVm;
@@ -51,11 +50,12 @@ void main() {
   // their callbacks on a queue the test never flushes.
   void createFixtures() {
     localDb = testWidgetLocalDatabase();
-    firestore = fakeFirestore();
-    remoteService = FirestoreService(firestore: firestore);
+    fakeApi = FakeApi(currentUserId: 'admin-1', currentUserRole: 'admin');
+    remoteApi = fakeApi.createRemoteApi();
     syncManager = DatabaseSyncManager(
       localDatabase: localDb,
-      remoteService: remoteService,
+      remoteApi: remoteApi,
+      isAdmin: () => true,
     );
     authRepo = FakeAuthRepository(
       initialUser: aUser(uid: 'admin-1', role: 'admin'),
@@ -89,7 +89,7 @@ void main() {
       const AdminDashboardPage(),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -105,7 +105,7 @@ void main() {
       const AdminDashboardPage(),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -122,7 +122,7 @@ void main() {
       const AdminDashboardPage(),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -150,18 +150,28 @@ void main() {
       'users tab shows fullName, booking/no-show counts, role toggle writes role with confirm dialog, and guards self and last admin',
       (tester) async {
     createFixtures();
-    await firestore.collection('users').doc('admin-1').set({
+    fakeApi.users['admin-1'] = {
+      'id': 'admin-1',
       'fullName': 'Admin Self',
       'email': 'admin@example.com',
+      'employeeId': 'E-1',
+      'department': 'IT',
       'role': 'admin',
       'isActive': true,
-    });
-    await firestore.collection('users').doc('member-1').set({
+      'createdAt': '2026-06-01T00:00:00.000Z',
+      'updatedAt': '2026-06-01T00:00:00.000Z',
+    };
+    fakeApi.users['member-1'] = {
+      'id': 'member-1',
       'fullName': 'Asha Fullname',
       'email': 'asha@example.com',
+      'employeeId': 'E-2',
+      'department': 'Ops',
       'role': 'member',
       'isActive': true,
-    });
+      'createdAt': '2026-06-01T00:00:00.000Z',
+      'updatedAt': '2026-06-01T00:00:00.000Z',
+    };
     await syncManager.syncFromCloud();
     await localDb.upsertRoom(aRoom(id: 'room-1'));
     await localDb.upsertBookings([
@@ -180,7 +190,7 @@ void main() {
       const AdminDashboardPage(initialTab: AdminDashboardPage.usersTab),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -210,10 +220,9 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm'));
     await tester.pumpAndSettle();
 
-    final promotedDoc =
-        await firestore.collection('users').doc('member-1').get();
-    expect(promotedDoc.data()?['role'], 'admin');
-    expect(promotedDoc.data()?.containsKey('isAdmin'), isFalse);
+    final promotedDoc = fakeApi.users['member-1'];
+    expect(promotedDoc?['role'], 'admin');
+    expect(promotedDoc?.containsKey('isAdmin'), isFalse);
 
     // Demote Asha back to member while admin-1 remains admin.
     await openActionsFor(tester, 'Asha Fullname');
@@ -223,9 +232,8 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm'));
     await tester.pumpAndSettle();
 
-    final demotedDoc =
-        await firestore.collection('users').doc('member-1').get();
-    expect(demotedDoc.data()?['role'], 'member');
+    final demotedDoc = fakeApi.users['member-1'];
+    expect(demotedDoc?['role'], 'member');
 
     // Toggle Asha inactive -> writes isActive: false.
     await openActionsFor(tester, 'Asha Fullname');
@@ -233,21 +241,25 @@ void main() {
     await tester.tap(find.text('Deactivate'));
     await tester.pumpAndSettle();
 
-    final deactivatedDoc =
-        await firestore.collection('users').doc('member-1').get();
-    expect(deactivatedDoc.data()?['isActive'], isFalse);
+    final deactivatedDoc = fakeApi.users['member-1'];
+    expect(deactivatedDoc?['isActive'], isFalse);
   });
 
   testWidgets(
       'last-admin guard blocks demoting the only other admin when not self',
       (tester) async {
     createFixtures();
-    await firestore.collection('users').doc('only-admin').set({
+    fakeApi.users['only-admin'] = {
+      'id': 'only-admin',
       'fullName': 'Sole Admin',
       'email': 'sole@example.com',
+      'employeeId': 'E-3',
+      'department': 'IT',
       'role': 'admin',
       'isActive': true,
-    });
+      'createdAt': '2026-06-01T00:00:00.000Z',
+      'updatedAt': '2026-06-01T00:00:00.000Z',
+    };
     await syncManager.syncFromCloud();
 
     await pumpWithProviders(
@@ -255,7 +267,7 @@ void main() {
       const AdminDashboardPage(initialTab: AdminDashboardPage.usersTab),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -266,11 +278,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Cannot demote the last admin.'), findsOneWidget);
-    expect(
-      (await firestore.collection('users').doc('only-admin').get())
-          .data()?['role'],
-      'admin',
-    );
+    expect(fakeApi.users['only-admin']?['role'], 'admin');
   });
 
   for (final scale in [1.0, 2.0]) {
@@ -283,7 +291,7 @@ void main() {
         const AdminDashboardPage(initialTab: AdminDashboardPage.settingsTab),
         authViewModel: authVm,
         localDatabase: localDb,
-        firestoreService: remoteService,
+        remoteApi: remoteApi,
         syncManager: syncManager,
       );
       await tester.pumpAndSettle();
@@ -300,7 +308,7 @@ void main() {
   testWidgets('settings tab loads and saves settings/app round trip',
       (tester) async {
     createFixtures();
-    await remoteService.upsertAppSettings(
+    await remoteApi.updateSettings(
       const AppSettings(
         businessStartHour: 8,
         businessEndHour: 18,
@@ -317,7 +325,7 @@ void main() {
       const AdminDashboardPage(initialTab: AdminDashboardPage.settingsTab),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -342,7 +350,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Settings saved.'), findsOneWidget);
-    final saved = await remoteService.fetchAppSettings();
+    final saved = await remoteApi.fetchSettings();
     expect(saved.confirmationMode, ConfirmationMode.approval);
     expect(saved.maxBookingMinutes, 180);
   });
@@ -355,7 +363,7 @@ void main() {
       const AdminDashboardPage(initialTab: AdminDashboardPage.settingsTab),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -398,6 +406,19 @@ void main() {
     await localDb.upsertUser(
       anAppUser(id: 'user-1', displayName: 'Asha Example'),
     );
+    fakeApi.bookings['b-pending'] = {
+      'id': 'b-pending',
+      'roomId': 'room-1',
+      'userId': 'user-1',
+      'startTime': DateTime.utc(2026, 6, 15, 9, 0).toIso8601String(),
+      'endTime': DateTime.utc(2026, 6, 15, 10, 0).toIso8601String(),
+      'status': 'pending',
+      'title': 'Pending Review',
+      'notes': null,
+      'checkedIn': false,
+      'createdAt': '2026-06-01T00:00:00.000Z',
+      'updatedAt': '2026-06-01T00:00:00.000Z',
+    };
     await localDb.upsertBookings([
       aBooking(
         id: 'b-pending',
@@ -420,7 +441,7 @@ void main() {
       const AdminDashboardPage(initialTab: AdminDashboardPage.bookingsTab),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -446,6 +467,32 @@ void main() {
     await syncManager.updateAppSettings(
       const AppSettings(confirmationMode: ConfirmationMode.approval),
     );
+    fakeApi.bookings['b-reject'] = {
+      'id': 'b-reject',
+      'roomId': 'room-1',
+      'userId': 'user-1',
+      'startTime': DateTime.utc(2026, 6, 15, 9, 0).toIso8601String(),
+      'endTime': DateTime.utc(2026, 6, 15, 10, 0).toIso8601String(),
+      'status': 'pending',
+      'title': 'Meeting',
+      'notes': null,
+      'checkedIn': false,
+      'createdAt': '2026-06-01T00:00:00.000Z',
+      'updatedAt': '2026-06-01T00:00:00.000Z',
+    };
+    fakeApi.bookings['b-cancel'] = {
+      'id': 'b-cancel',
+      'roomId': 'room-1',
+      'userId': 'user-1',
+      'startTime': DateTime.utc(2026, 6, 14, 9, 0).toIso8601String(),
+      'endTime': DateTime.utc(2026, 6, 14, 10, 0).toIso8601String(),
+      'status': 'confirmed',
+      'title': 'Meeting',
+      'notes': null,
+      'checkedIn': false,
+      'createdAt': '2026-06-01T00:00:00.000Z',
+      'updatedAt': '2026-06-01T00:00:00.000Z',
+    };
     await localDb.upsertBookings([
       aBooking(id: 'b-reject', status: BookingStatus.pending),
       aBooking(
@@ -461,7 +508,7 @@ void main() {
       const AdminDashboardPage(initialTab: AdminDashboardPage.bookingsTab),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();
@@ -532,7 +579,7 @@ void main() {
       const AdminDashboardPage(initialTab: AdminDashboardPage.analyticsTab),
       authViewModel: authVm,
       localDatabase: localDb,
-      firestoreService: remoteService,
+      remoteApi: remoteApi,
       syncManager: syncManager,
     );
     await tester.pumpAndSettle();

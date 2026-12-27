@@ -33,25 +33,30 @@ class BookingValidator {
       return 'Start time cannot be in the past.';
     }
 
-    if (SlotDay.crossesMidnight(start, end)) {
+    if (SlotDay.crossesMidnight(
+      start,
+      end,
+      siteUtcOffsetMinutes: settings.siteUtcOffsetMinutes,
+    )) {
       return 'A booking must end by midnight. Start earlier or make it shorter.';
     }
 
-    final localStart = start.toLocal();
-    final localEnd = end.toLocal();
-    final dayStart = DateTime(
-      localStart.year,
-      localStart.month,
-      localStart.day,
+    final siteOffset = Duration(minutes: settings.siteUtcOffsetMinutes);
+    final siteStart = start.toUtc().add(siteOffset);
+    final siteEnd = end.toUtc().add(siteOffset);
+    final dayStart = DateTime.utc(
+      siteStart.year,
+      siteStart.month,
+      siteStart.day,
       settings.businessStartHour,
     );
-    final dayEnd = DateTime(
-      localStart.year,
-      localStart.month,
-      localStart.day,
+    final dayEnd = DateTime.utc(
+      siteStart.year,
+      siteStart.month,
+      siteStart.day,
       settings.businessEndHour,
     );
-    if (localStart.isBefore(dayStart) || localEnd.isAfter(dayEnd)) {
+    if (siteStart.isBefore(dayStart) || siteEnd.isAfter(dayEnd)) {
       return 'Bookings must be within business hours '
           '(${settings.businessStartHour}:00–${settings.businessEndHour}:00).';
     }
@@ -61,7 +66,11 @@ class BookingValidator {
           'Choose a shorter time.';
     }
 
-    if (SlotDay.slotCount(start, end) >
+    if (SlotDay.slotCount(
+          start,
+          end,
+          siteUtcOffsetMinutes: settings.siteUtcOffsetMinutes,
+        ) >
         (settings.maxBookingMinutes + 14) ~/ 15) {
       return 'Bookings can be up to ${settings.maxBookingMinutes} minutes, '
           'counted in whole 15-minute slots. Choose a shorter time.';

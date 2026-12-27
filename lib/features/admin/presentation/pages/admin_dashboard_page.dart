@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/database_sync_manager.dart';
-import '../../../../core/database/firestore_service.dart';
 import '../../../../core/database/local_database.dart';
 import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/app_user.dart';
@@ -1321,16 +1320,8 @@ class _SettingsTabState extends State<_SettingsTab> {
 
   Future<void> _loadSettings() async {
     setState(() => _loading = true);
-    AppSettings settings = context.read<DatabaseSyncManager?>()?.appSettings ??
+    final settings = context.read<DatabaseSyncManager?>()?.appSettings ??
         AppSettings.defaults();
-    try {
-      final firestoreService = context.read<FirestoreService?>();
-      if (firestoreService != null) {
-        settings = await firestoreService.fetchAppSettings();
-      }
-    } catch (_) {
-      // Keep cached/default settings when offline.
-    }
     if (!mounted) return;
     setState(() {
       _confirmationMode = settings.confirmationMode;
@@ -1371,11 +1362,8 @@ class _SettingsTabState extends State<_SettingsTab> {
     setState(() => _saving = true);
     try {
       final syncManager = context.read<DatabaseSyncManager?>();
-      final firestoreService = context.read<FirestoreService?>();
       if (syncManager != null) {
         await syncManager.updateAppSettings(updated);
-      } else if (firestoreService != null) {
-        await firestoreService.upsertAppSettings(updated);
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

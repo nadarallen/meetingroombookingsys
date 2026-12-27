@@ -49,6 +49,15 @@ class ApiClient {
 
   Future<void>? _refreshFuture;
 
+  String get baseUrl => _baseUrl;
+
+  String resolveUrl(String pathOrUrl) {
+    if (pathOrUrl.startsWith('/v1/')) {
+      return '$_baseUrl$pathOrUrl';
+    }
+    return pathOrUrl;
+  }
+
   Future<Map<String, dynamic>?> get(
     String path, {
     bool authenticated = true,
@@ -70,6 +79,21 @@ class ApiClient {
     bool authenticated = true,
   }) {
     return _request('PATCH', path, body: body, authenticated: authenticated);
+  }
+
+  Future<Map<String, dynamic>?> put(
+    String path, {
+    Map<String, dynamic>? body,
+    bool authenticated = true,
+  }) {
+    return _request('PUT', path, body: body, authenticated: authenticated);
+  }
+
+  Future<Map<String, dynamic>?> delete(
+    String path, {
+    bool authenticated = true,
+  }) {
+    return _request('DELETE', path, authenticated: authenticated);
   }
 
   Future<Map<String, dynamic>?> _request(
@@ -279,6 +303,14 @@ class ApiClient {
         case 'PATCH':
           return await _httpClient
               .patch(uri, headers: headers, body: encodedBody)
+              .timeout(requestTimeout);
+        case 'PUT':
+          return await _httpClient
+              .put(uri, headers: headers, body: encodedBody)
+              .timeout(requestTimeout);
+        case 'DELETE':
+          return await _httpClient
+              .delete(uri, headers: headers)
               .timeout(requestTimeout);
         default:
           throw const ApiException(

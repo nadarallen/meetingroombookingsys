@@ -23,6 +23,7 @@ class AppSettings {
     this.confirmationMode = ConfirmationMode.autoConfirmCheckIn,
     this.checkInWindowMinutes = 15,
     this.reminderMinutesBefore = 15,
+    this.siteUtcOffsetMinutes = 330,
     this.updatedAt,
   });
 
@@ -35,6 +36,7 @@ class AppSettings {
   final ConfirmationMode confirmationMode;
   final int checkInWindowMinutes;
   final int reminderMinutesBefore;
+  final int siteUtcOffsetMinutes;
   final DateTime? updatedAt;
 
   AppSettings copyWith({
@@ -45,6 +47,7 @@ class AppSettings {
     ConfirmationMode? confirmationMode,
     int? checkInWindowMinutes,
     int? reminderMinutesBefore,
+    int? siteUtcOffsetMinutes,
     DateTime? updatedAt,
   }) {
     return AppSettings(
@@ -56,6 +59,7 @@ class AppSettings {
       checkInWindowMinutes: checkInWindowMinutes ?? this.checkInWindowMinutes,
       reminderMinutesBefore:
           reminderMinutesBefore ?? this.reminderMinutesBefore,
+      siteUtcOffsetMinutes: siteUtcOffsetMinutes ?? this.siteUtcOffsetMinutes,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -69,7 +73,7 @@ class AppSettings {
       'confirmationMode': confirmationMode.value,
       'checkInWindowMinutes': checkInWindowMinutes,
       'reminderMinutesBefore': reminderMinutesBefore,
-      if (updatedAt != null) 'updatedAt': updatedAt!.toUtc(),
+      'siteUtcOffsetMinutes': siteUtcOffsetMinutes,
     };
   }
 
@@ -86,6 +90,8 @@ class AppSettings {
           (map['checkInWindowMinutes'] as num?)?.toInt() ?? 15,
       reminderMinutesBefore:
           (map['reminderMinutesBefore'] as num?)?.toInt() ?? 15,
+      siteUtcOffsetMinutes:
+          (map['siteUtcOffsetMinutes'] as num?)?.toInt() ?? 330,
       updatedAt: _parseTimestamp(map['updatedAt']),
     );
   }

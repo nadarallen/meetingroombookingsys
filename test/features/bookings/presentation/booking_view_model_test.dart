@@ -1,40 +1,32 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:meeting_room_booking/core/database/booking_exceptions.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
-import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
-import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
-import 'package:meeting_room_booking/core/database/slot_day.dart';
 import 'package:meeting_room_booking/features/bookings/presentation/viewmodels/booking_view_model.dart';
 import 'package:meeting_room_booking/features/ml/services/analytics_service.dart';
 import 'package:meeting_room_booking/features/ml/services/noshow_predictor.dart';
 import 'package:meeting_room_booking/features/ml/services/recommendation_service.dart';
-import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/test_helpers.dart';
 
-class _MockFirestoreService extends Mock implements FirestoreService {}
-
 void main() {
-  setUpAll(() {
-    registerFallbackValue(aBooking());
-    registerFallbackValue(BookingStatus.pending);
-  });
-
   late LocalDatabase localDb;
-  late FakeFirebaseFirestore firestore;
+  late FakeApi fakeApi;
   late DatabaseSyncManager syncManager;
   late String? currentUserId;
   late BookingViewModel viewModel;
 
   setUp(() async {
     localDb = testLocalDatabase();
-    firestore = fakeFirestore();
+    fakeApi = FakeApi(clock: () => DateTime(2026, 6, 15, 8, 0));
     syncManager = DatabaseSyncManager(
       localDatabase: localDb,
-      remoteService: FirestoreService(firestore: firestore),
+      remoteApi: fakeApi.createRemoteApi(),
       clock: () => DateTime(2026, 6, 15, 8, 0),
     );
     currentUserId = 'user-1';
@@ -147,10 +139,7 @@ void main() {
         status: BookingStatus.confirmed,
       );
       await localDb.upsertBooking(booking);
-      await firestore
-          .collection('bookings')
-          .doc('b-cancel')
-          .set(booking.toCloudMap());
+      fakeApi.bookings[booking.id] = booking.toCloudMap()..['id'] = booking.id;
       await viewModel.load(roomId: 'room-1');
 
       final ok = await viewModel.cancelBooking('b-cancel');
@@ -262,20 +251,13 @@ void main() {
     test(
         'offline save says it was saved on this device for create, update and cancel',
         () async {
-      final mockRemote = _MockFirestoreService();
-      final offline =
-          FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
-      when(() => mockRemote.createBookingWithConflictCheck(any()))
-          .thenThrow(offline);
-      when(() => mockRemote.updateBookingWithConflictCheck(any()))
-          .thenThrow(offline);
-      when(() => mockRemote.updateBookingStatus(any(), any()))
-          .thenThrow(offline);
+      final offlineApi = FakeApi(clock: () => DateTime(2026, 6, 15, 8, 0))
+        ..onRequest = (_) => throw const SocketException('offline');
 
       var offlineCallbackCount = 0;
       final offlineSync = DatabaseSyncManager(
         localDatabase: localDb,
-        remoteService: mockRemote,
+        remoteApi: offlineApi.createRemoteApi(),
         clock: () => DateTime(2026, 6, 15, 8, 0),
       );
       final offlineVm = BookingViewModel(
@@ -324,16 +306,21 @@ void main() {
 
     test('permission-denied on createBooking returns false with error',
         () async {
-      final mockRemote = _MockFirestoreService();
-      when(() => mockRemote.createBookingWithConflictCheck(any())).thenThrow(
-        FirebaseException(
-          plugin: 'cloud_firestore',
-          code: 'permission-denied',
-        ),
-      );
+      final deniedApi = FakeApi(clock: () => DateTime(2026, 6, 15, 8, 0))
+        ..onRequest = (_) => http.Response(
+              jsonEncode({
+                'error': {
+                  'code': 'forbidden',
+                  'message': 'Forbidden',
+                  'requestId': 'req-1',
+                },
+              }),
+              403,
+              headers: {'content-type': 'application/json'},
+            );
       final deniedSync = DatabaseSyncManager(
         localDatabase: localDb,
-        remoteService: mockRemote,
+        remoteApi: deniedApi.createRemoteApi(),
         clock: () => DateTime(2026, 6, 15, 8, 0),
       );
       final deniedVm = BookingViewModel(
@@ -387,7 +374,7 @@ void main() {
       );
       expect(viewModel.bookings.single.checkedIn, isTrue);
 
-      // Second booking missed check-in (09:20 > 09:15): becomes noShow
+      // Second booking missed check-in (09:20 > 09:15): fails without client noShow write
       await viewModel.createBooking(
         roomId: 'room-2',
         start: start,
@@ -401,19 +388,17 @@ void main() {
         await viewModel.checkIn(missedId, now: DateTime.utc(2026, 7, 1, 9, 20)),
         isFalse,
       );
-      expect(
-        (await localDb.getBookingById(missedId))?.status,
-        BookingStatus.noShow,
-      );
+      expect(viewModel.error, isNotNull);
     });
 
     test(
         'approveBooking and rejectBooking transition pending bookings in approval mode',
         () async {
-      await firestore.collection('settings').doc('app').set(
-            const AppSettings(confirmationMode: ConfirmationMode.approval)
-                .toCloudMap(),
-          );
+      fakeApi.settings = {
+        ...fakeApi.settings,
+        'confirmationMode': 'approval',
+      };
+      fakeApi.currentUserRole = 'admin';
       final start = DateTime.utc(2026, 7, 1, 11, 0);
       await viewModel.createBooking(
         roomId: 'room-1',
@@ -442,13 +427,7 @@ void main() {
         (await localDb.getBookingById(rejectId))?.status,
         BookingStatus.rejected,
       );
-      expect(
-        (await firestore
-                .doc('rooms/room-2/days/${SlotDay.of(start, start).day}')
-                .get())
-            .data()?['taken'],
-        isEmpty,
-      );
+      expect(fakeApi.bookings[rejectId]?['status'], 'rejected');
     });
 
     test(
@@ -468,14 +447,9 @@ void main() {
       expect(recsConfirmed, isNotEmpty);
       expect(recsConfirmed.first.room.id, 'room-1');
 
-      // Reconcile after check-in -> completed still feeds recommendations and analytics.
+      // Check-in feeds recommendations and analytics.
       final id = viewModel.bookings.single.id;
       await viewModel.checkIn(id, now: pastStart);
-      await viewModel.reconcileBookings(
-        now: pastEnd.add(const Duration(minutes: 5)),
-      );
-      expect(
-          (await localDb.getBookingById(id))?.status, BookingStatus.completed);
 
       final recsCompleted = await RecommendationService(localDatabase: localDb)
           .getRecommendedRooms('user-1');
@@ -489,16 +463,13 @@ void main() {
       );
       expect(util['Boardroom Alpha'], greaterThan(0));
 
-      // Create a second past booking in room-2 and let it miss check-in -> noShow raises predictor risk.
+      // Create a second past booking in room-2.
       final past2Start = DateTime(2026, 6, 16, 10, 0);
       await viewModel.createBooking(
         roomId: 'room-2',
         start: past2Start,
         end: past2Start.add(const Duration(hours: 1)),
         title: 'Past Missed Meeting',
-      );
-      await viewModel.reconcileBookings(
-        now: past2Start.add(const Duration(minutes: 30)),
       );
 
       final future = DateTime.now().add(const Duration(days: 10));

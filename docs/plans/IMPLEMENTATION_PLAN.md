@@ -511,7 +511,7 @@ Source: Allen, 2026-12-26: build a scalable backend, revise the UI, no realtime 
 - Behaviour: HTTP client with token refresh, account repository on the API, reset with an admin's code. Firebase Auth is no longer used.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 
-### [ ] M7-07 App: data and sync
+### [x] M7-07 App: data and sync
 - Behaviour: the sync manager uses the API instead of Firestore and keeps the outbox. Pull by request only: sign-in, resume, screen open, pull to refresh, after a change.
 - Acceptance: `A-FMT` + `A-AN` + `A-TEST` + `A-COV`.
 

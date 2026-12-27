@@ -1,3 +1,4 @@
+export 'fake_api.dart';
 export 'fake_auth_repository.dart';
 export 'fixtures.dart';
 export 'pump_app.dart';

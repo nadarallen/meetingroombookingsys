@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
-import 'package:meeting_room_booking/core/database/firestore_service.dart';
+import 'package:meeting_room_booking/core/network/remote_api.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/theme/app_theme.dart';
 import 'package:meeting_room_booking/core/theme/theme_notifier.dart';
@@ -21,7 +21,7 @@ Future<void> pumpWithProviders(
   ThemeNotifier? themeNotifier,
   DatabaseSyncManager? syncManager,
   LocalDatabase? localDatabase,
-  FirestoreService? firestoreService,
+  RemoteApi? remoteApi,
   AiChatService? aiChatService,
   List<SingleChildWidget> extraProviders = const [],
   bool wrapWithMaterialApp = true,
@@ -43,8 +43,7 @@ Future<void> pumpWithProviders(
       Provider<DatabaseSyncManager>.value(value: syncManager),
     if (localDatabase != null)
       Provider<LocalDatabase>.value(value: localDatabase),
-    if (firestoreService != null)
-      Provider<FirestoreService>.value(value: firestoreService),
+    if (remoteApi != null) Provider<RemoteApi>.value(value: remoteApi),
     if (aiChatService != null)
       Provider<AiChatService>.value(value: aiChatService),
     ...extraProviders,

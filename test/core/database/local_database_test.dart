@@ -395,10 +395,11 @@ void main() {
       });
       await v5Db.close();
 
-      // Reopen via LocalDatabase (triggers v5 -> v6 migration).
+      // Reopen via LocalDatabase at v6 (triggers v5 -> v6 migration only).
       final migrated = LocalDatabase.forTesting(
         factory: databaseFactoryFfi,
         path: dbPath,
+        version: 6,
       );
       addTearDown(migrated.close);
 
@@ -512,6 +513,39 @@ void main() {
       expect(loaded!.startTime.isUtc, isFalse);
       expect(loaded.startTime.isAtSameMomentAs(utcStart), isTrue);
       expect(loaded.endTime.isAtSameMomentAs(utcEnd), isTrue);
+    });
+
+    test('v6 -> v7 migration clears all tables once', () async {
+      final tempDir = await Directory.systemTemp.createTemp('mrbs_v6_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final dbPath = p.join(tempDir.path, 'v6_to_v7.db');
+
+      final v6 = LocalDatabase.forTesting(
+        factory: databaseFactoryFfi,
+        path: dbPath,
+        version: 6,
+      );
+      await v6.upsertRoom(aRoom(id: 'room-1'));
+      await v6.upsertUser(anAppUser(id: 'user-1'));
+      await v6.upsertBooking(aBooking(id: 'b-1'));
+      await v6.close();
+
+      final v7 = LocalDatabase.forTesting(
+        factory: databaseFactoryFfi,
+        path: dbPath,
+      );
+      addTearDown(v7.close);
+
+      final raw = await v7.database;
+      final versionRow = await raw.rawQuery('PRAGMA user_version');
+      expect(versionRow.first.values.first, 7);
+      expect(await v7.getRooms(), isEmpty);
+      expect(await v7.getUsers(), isEmpty);
+      expect(await v7.getBookings(), isEmpty);
     });
   });
 }

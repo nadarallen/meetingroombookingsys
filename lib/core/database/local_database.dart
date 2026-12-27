@@ -12,19 +12,23 @@ import 'models/booking.dart';
 import 'models/room.dart';
 
 class LocalDatabase {
-  LocalDatabase._() : _customPath = null;
+  LocalDatabase._()
+      : _customPath = null,
+        _version = _schemaVersion;
 
   @visibleForTesting
   LocalDatabase.forTesting({
     required DatabaseFactory factory,
     String path = inMemoryDatabasePath,
+    int? version,
   })  : _factory = factory,
-        _customPath = path;
+        _customPath = path,
+        _version = version ?? _schemaVersion;
 
   static final LocalDatabase instance = LocalDatabase._();
 
   static const _databaseName = 'meeting_room_booking.db';
-  static const _schemaVersion = 6;
+  static const _schemaVersion = 7;
 
   static const _roomsTable = 'rooms';
   static const _bookingsTable = 'bookings';
@@ -35,6 +39,7 @@ class LocalDatabase {
   Completer<Database>? _opening;
   DatabaseFactory? _factory;
   final String? _customPath;
+  final int _version;
 
   Future<Database> get database async {
     if (_database != null) {
@@ -59,7 +64,7 @@ class LocalDatabase {
       _database = await factory.openDatabase(
         dbPath,
         options: OpenDatabaseOptions(
-          version: _schemaVersion,
+          version: _version,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
           singleInstance: _customPath != inMemoryDatabasePath,
@@ -262,6 +267,16 @@ class LocalDatabase {
           await database.execute(
             'ALTER TABLE $_bookingsTable ADD COLUMN last_sync_error TEXT',
           );
+        },
+      ),
+      _Migration(
+        targetVersion: 7,
+        run: (database) async {
+          // Wipe cached Firebase data once when moving to the HTTP API.
+          await database.delete(_bookingsTable);
+          await database.delete(_roomsTable);
+          await database.delete(_amenitiesTable);
+          await database.delete(_usersTable);
         },
       ),
     ];

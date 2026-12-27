@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
-import 'package:meeting_room_booking/core/database/firestore_service.dart';
 import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/features/rooms/presentation/viewmodels/room_list_view_model.dart';
 import 'package:meeting_room_booking/shared/services/storage_service.dart';
@@ -23,17 +21,17 @@ void main() {
   });
 
   late LocalDatabase localDb;
-  late FakeFirebaseFirestore firestore;
+  late FakeApi fakeApi;
   late DatabaseSyncManager syncManager;
   late _MockStorageService storageService;
   late RoomListViewModel viewModel;
 
   setUp(() {
     localDb = testLocalDatabase();
-    firestore = fakeFirestore();
+    fakeApi = FakeApi();
     syncManager = DatabaseSyncManager(
       localDatabase: localDb,
-      remoteService: FirestoreService(firestore: firestore),
+      remoteApi: fakeApi.createRemoteApi(),
     );
     storageService = _MockStorageService();
     viewModel = RoomListViewModel(
@@ -130,7 +128,7 @@ void main() {
     test('deleteRoom removes room locally and remotely', () async {
       final room = aRoom(id: 'r-del', name: 'Temporary Room');
       await localDb.upsertRoom(room);
-      await firestore.collection('rooms').doc('r-del').set(room.toCloudMap());
+      fakeApi.rooms['r-del'] = room.toCloudMap();
       await viewModel.load();
       expect(viewModel.rooms.map((r) => r.id), ['r-del']);
 

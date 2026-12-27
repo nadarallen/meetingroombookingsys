@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_room_booking/core/database/database_sync_manager.dart';
@@ -102,9 +101,10 @@ void main() {
 
   testWidgets('offline submit shows the saved-on-this-device snackbar',
       (tester) async {
-    when(() => syncManager.createBooking(any())).thenThrow(
-      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
-    );
+    when(() => syncManager.createBooking(any())).thenAnswer((invocation) async {
+      final dynamic b = invocation.positionalArguments.first;
+      when(() => localDb.getBookingById(any())).thenAnswer((_) async => b);
+    });
     when(() => localDb.getBookings(roomId: any(named: 'roomId')))
         .thenAnswer((_) async => []);
 
