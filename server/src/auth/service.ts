@@ -114,11 +114,36 @@ async function issueSession(
 	};
 }
 
+function computeRetryAfterSeconds(
+	oldestFailedAt: Date | null,
+	now: Date,
+): number {
+	if (!oldestFailedAt) {
+		return Math.ceil(LOGIN_FAILURE_WINDOW_MS / 1000);
+	}
+	const remainingMs =
+		oldestFailedAt.getTime() + LOGIN_FAILURE_WINDOW_MS - now.getTime();
+	return Math.max(1, Math.ceil(remainingMs / 1000));
+}
+
+function assertPasswordStrength(password: string): void {
+	if (password.length < 10) {
+		throw new ApiError(
+			422,
+			"weak_password",
+			"Password must be at least 10 characters",
+		);
+	}
+}
+
 export class AuthService {
 	constructor(
 		private readonly pool: Pool,
 		private readonly config: Config,
 		private readonly clock: Clock,
+		private readonly hashPasswordFn: (
+			password: string,
+		) => Promise<string> = hashPassword,
 	) {}
 
 	async register(input: {
@@ -128,6 +153,7 @@ export class AuthService {
 		employeeId: string;
 		department: string;
 	}): Promise<SessionResponse> {
+		assertPasswordStrength(input.password);
 		const email = normalizeEmail(input.email);
 		const fullName = sanitizeTextField(input.fullName, "fullName", 100);
 		const employeeId = sanitizeTextField(input.employeeId, "employeeId", 50);
@@ -171,8 +197,13 @@ export class AuthService {
 			emailHash,
 			windowStart,
 		);
-		if (failures >= MAX_LOGIN_FAILURES) {
-			throw new ApiError(429, "rate_limited", "Too many failed login attempts");
+		if (failures.count >= MAX_LOGIN_FAILURES) {
+			throw new ApiError(
+				429,
+				"rate_limited",
+				"Too many failed login attempts",
+				computeRetryAfterSeconds(failures.oldestFailedAt, now),
+			);
 		}
 
 		const user = await findUserByEmail(this.pool, email);
@@ -288,6 +319,7 @@ export class AuthService {
 		currentPassword: string,
 		newPassword: string,
 	): Promise<SessionResponse> {
+		assertPasswordStrength(newPassword);
 		const emailHash = sha256(normalizeEmail(email));
 		const now = this.clock();
 		const windowStart = new Date(now.getTime() - LOGIN_FAILURE_WINDOW_MS);
@@ -297,11 +329,12 @@ export class AuthService {
 			emailHash,
 			windowStart,
 		);
-		if (failures >= MAX_LOGIN_FAILURES) {
+		if (failures.count >= MAX_LOGIN_FAILURES) {
 			throw new ApiError(
 				429,
 				"rate_limited",
 				"Too many failed password attempts",
+				computeRetryAfterSeconds(failures.oldestFailedAt, now),
 			);
 		}
 
@@ -343,7 +376,9 @@ export class AuthService {
 		code: string;
 		newPassword: string;
 	}): Promise<void> {
+		assertPasswordStrength(input.newPassword);
 		const email = normalizeEmail(input.email);
+		const newHash = await this.hashPasswordFn(input.newPassword);
 		const user = await findUserByEmail(this.pool, email);
 		if (!user) {
 			throw new ApiError(401, "invalid_reset_code", "Invalid reset code");
@@ -351,7 +386,6 @@ export class AuthService {
 
 		const now = this.clock();
 		const providedHash = sha256(input.code);
-		const newHash = await hashPassword(input.newPassword);
 
 		const ok = await withTransaction(this.pool, async (client) => {
 			const resetRow = await findResetCodeForUpdate(client, user.id);
@@ -375,6 +409,7 @@ export class AuthService {
 			await updateUserPassword(client, user.id, newHash, now);
 			await deleteResetCode(client, user.id);
 			await revokeAllUserRefreshTokens(client, user.id, now);
+			await clearLoginFailures(client, sha256(email));
 			return true;
 		});
 

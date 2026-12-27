@@ -51,7 +51,7 @@ export function validateBookingTime(
 		oldStart !== undefined && startMs === oldStart.getTime();
 	if (!startUnchanged && startMs < nowMs - PAST_GRACE_MS) {
 		throw new ApiError(
-			400,
+			422,
 			"start_in_past",
 			"Start time cannot be in the past",
 		);
@@ -69,7 +69,7 @@ export function validateBookingTime(
 
 	if (hi > SLOTS_PER_DAY) {
 		throw new ApiError(
-			400,
+			422,
 			"crosses_midnight",
 			"A booking must end by site midnight",
 		);
@@ -80,7 +80,7 @@ export function validateBookingTime(
 
 	if (startSiteMs < dayStartSiteMs || endSiteMs > dayEndSiteMs) {
 		throw new ApiError(
-			400,
+			422,
 			"outside_hours",
 			"Bookings must be within business hours",
 		);
@@ -92,7 +92,7 @@ export function validateBookingTime(
 		endSlot - firstSlot > maxSlots
 	) {
 		throw new ApiError(
-			400,
+			422,
 			"too_long",
 			"Booking exceeds maximum allowed duration",
 		);
@@ -100,7 +100,7 @@ export function validateBookingTime(
 
 	const horizonEndMs = nowMs + settings.bookingHorizonDays * DAY_MS;
 	if (startMs > horizonEndMs) {
-		throw new ApiError(400, "too_far_ahead", "Booking is too far in advance");
+		throw new ApiError(422, "too_far_ahead", "Booking is too far in advance");
 	}
 
 	return {

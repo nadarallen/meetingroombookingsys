@@ -247,7 +247,7 @@ export class BookingsService {
 					throw new ApiError(404, "not_found", "Room not found");
 				}
 				if (!room.isActive) {
-					throw new ApiError(409, "room_inactive", "Room is inactive");
+					throw new ApiError(422, "room_inactive", "Room is inactive");
 				}
 
 				const settings = await getSettings(client);
@@ -357,7 +357,7 @@ export class BookingsService {
 					throw new ApiError(404, "not_found", "Room not found");
 				}
 				if (!room.isActive) {
-					throw new ApiError(409, "room_inactive", "Room is inactive");
+					throw new ApiError(422, "room_inactive", "Room is inactive");
 				}
 			}
 
@@ -521,7 +521,7 @@ export class BookingsService {
 
 			if (nowMs < windowStart || nowMs > windowEnd) {
 				throw new ApiError(
-					409,
+					422,
 					"check_in_closed",
 					"Check-in window is not open",
 				);

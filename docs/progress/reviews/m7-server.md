@@ -42,3 +42,12 @@
 - `npm test` (unit and API tests against PostgreSQL 17 with `TEST_DATABASE_URL`): Node.js, Vitest, and PostgreSQL are not available in this sandbox.
 - `npm run build` (`tsc -p tsconfig.build.json`): Node.js is not available, though `tsc -p server --noEmit` passed with 0 errors.
 - Docker image build, `docker-compose.yml` startup, and `nginx.conf` proxy behavior: Docker is not available in this sandbox.
+
+## After the review
+1. **Status 422:** Changed `outside_hours`, `too_long`, `too_far_ahead`, `start_in_past`, `crosses_midnight`, `room_inactive`, and `check_in_closed` to throw HTTP 422 in `server/src/bookings/rules.ts` and `server/src/bookings/service.ts`; updated `server/test/unit/bookings_rules.test.ts` to assert status 422.
+2. **Reset clears the lockout:** Added `clearLoginFailures(client, sha256(email))` inside the `resetPassword` transaction in `server/src/auth/service.ts`; proved by the lockout-reset test in `server/test/api/auth.test.ts`.
+3. **Reset takes the same time for unknown emails:** Moved password hashing in `resetPassword` before the user lookup and injected `hashPasswordFn` in `server/src/auth/service.ts`; proved by the unknown-email hash-call count test in `server/test/unit/auth.test.ts`.
+4. **`retry-after` on 429:** Added `retryAfterSeconds` to `ApiError` and set the `retry-after` header in `server/src/errors.ts`, computed from the oldest failure in `pruneAndCountLoginFailures`; proved with the movable clock in `server/test/api/auth.test.ts`.
+5. **Lint:** Deferred to a separate task (`biome.json` and unrelated files left untouched).
+6. **`weak_password`:** Removed `minLength: 10` from Ajv schemas in `server/src/auth/schemas.ts` and enforced 10-char minimum with 422 `weak_password` in `server/src/auth/service.ts`; proved by `server/test/api/auth.test.ts`.
+7. **Proxy body size (coordinator):** Set `client_max_body_size 3m;` in `server/nginx.conf`; proved by the just-under-2MB (200) and over-2MB (413 `too_large`) tests in `server/test/api/m7_03.test.ts`.

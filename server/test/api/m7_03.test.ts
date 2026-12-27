@@ -406,6 +406,22 @@ describe("M7-03 Users, rooms, amenities, settings, images", () => {
 		expect(tooBig.statusCode).toBe(413);
 		expect(tooBig.json().error.code).toBe("too_large");
 
+		// PNG header on just under 2MB payload -> 200
+		const justUnderBuf = Buffer.alloc(2 * 1024 * 1024 - 16);
+		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(
+			justUnderBuf,
+		);
+		const justUnderRes = await app.inject({
+			method: "PUT",
+			url: "/v1/rooms/conf-a/image",
+			headers: {
+				authorization: `Bearer ${adminToken}`,
+				"content-type": "application/octet-stream",
+			},
+			payload: justUnderBuf,
+		});
+		expect(justUnderRes.statusCode).toBe(200);
+
 		// Valid PNG upload + public fetch
 		const validPng = Buffer.from([
 			0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,

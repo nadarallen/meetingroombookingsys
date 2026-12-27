@@ -32,12 +32,19 @@ export type ErrorCode =
 export class ApiError extends Error {
 	readonly status: number;
 	readonly code: ErrorCode;
+	readonly retryAfterSeconds?: number | undefined;
 
-	constructor(status: number, code: ErrorCode, message: string) {
+	constructor(
+		status: number,
+		code: ErrorCode,
+		message: string,
+		retryAfterSeconds?: number,
+	) {
 		super(message);
 		this.name = "ApiError";
 		this.status = status;
 		this.code = code;
+		this.retryAfterSeconds = retryAfterSeconds;
 	}
 }
 
@@ -83,6 +90,9 @@ export function registerErrorHandler(app: FastifyInstance): void {
 	app.setErrorHandler(
 		(error: unknown, request: FastifyRequest, reply: FastifyReply) => {
 			if (error instanceof ApiError) {
+				if (error.retryAfterSeconds !== undefined) {
+					reply.header("retry-after", String(error.retryAfterSeconds));
+				}
 				return reply
 					.status(error.status)
 					.send(errorBody(error.code, error.message, request.id));

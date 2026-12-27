@@ -174,6 +174,9 @@ describe("validateBookingTime", () => {
 			expect.unreachable("Expected validateBookingTime to throw");
 		} catch (err) {
 			expect(err).toBeInstanceOf(ApiError);
+			expect((err as ApiError).status).toBe(
+				code === "invalid_request" ? 400 : 422,
+			);
 			expect((err as ApiError).code).toBe(code);
 		}
 	});

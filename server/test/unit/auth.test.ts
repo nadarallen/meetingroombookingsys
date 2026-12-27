@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { SignJWT } from "jose";
+import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { signAccessToken, verifyAccessToken } from "../../src/auth/jwt.js";
 import {
@@ -7,6 +8,8 @@ import {
 	hashPassword,
 	verifyPassword,
 } from "../../src/auth/password.js";
+import { AuthService } from "../../src/auth/service.js";
+import type { Config } from "../../src/config.js";
 import { ApiError } from "../../src/errors.js";
 
 describe("password hashing", () => {
@@ -93,5 +96,40 @@ describe("JWT access tokens", () => {
 		await expect(
 			verifyAccessToken(unsignedToken, secret, () => baseTime),
 		).rejects.toBeInstanceOf(ApiError);
+	});
+});
+
+describe("resetPassword timing equalization", () => {
+	it("hashes the new password even when the email is unknown", async () => {
+		let hashCalls = 0;
+		const fakePool = {
+			query: async () => ({ rows: [], rowCount: 0 }),
+		} as unknown as Pool;
+		const fakeConfig = {
+			jwtSecret: randomBytes(32).toString("hex"),
+		} as Config;
+
+		const service = new AuthService(
+			fakePool,
+			fakeConfig,
+			() => new Date("2026-01-15T10:00:00.000Z"),
+			async (pw: string) => {
+				hashCalls += 1;
+				return `fake-hash:${pw.length}`;
+			},
+		);
+
+		await expect(
+			service.resetPassword({
+				email: "nobody@example.test",
+				code: "reset-code-123",
+				newPassword: "correct horse battery",
+			}),
+		).rejects.toMatchObject({
+			status: 401,
+			code: "invalid_reset_code",
+		});
+
+		expect(hashCalls).toBe(1);
 	});
 });

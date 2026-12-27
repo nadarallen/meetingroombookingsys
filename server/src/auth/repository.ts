@@ -264,16 +264,19 @@ export async function pruneAndCountLoginFailures(
 	db: Queryable,
 	emailHash: Buffer,
 	windowStart: Date,
-): Promise<number> {
+): Promise<{ count: number; oldestFailedAt: Date | null }> {
 	await db.query(
 		"DELETE FROM login_failures WHERE email_hash = $1 AND failed_at < $2",
 		[emailHash, windowStart],
 	);
-	const res = await db.query<{ count: string }>(
-		"SELECT count(*)::text AS count FROM login_failures WHERE email_hash = $1 AND failed_at >= $2",
+	const res = await db.query<{ count: string; oldest_failed_at: Date | null }>(
+		"SELECT count(*)::text AS count, min(failed_at) AS oldest_failed_at FROM login_failures WHERE email_hash = $1 AND failed_at >= $2",
 		[emailHash, windowStart],
 	);
-	return Number.parseInt(res.rows[0]?.count ?? "0", 10);
+	return {
+		count: Number.parseInt(res.rows[0]?.count ?? "0", 10),
+		oldestFailedAt: res.rows[0]?.oldest_failed_at ?? null,
+	};
 }
 
 export async function recordLoginFailure(

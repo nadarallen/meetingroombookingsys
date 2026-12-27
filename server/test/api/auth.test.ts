@@ -249,4 +249,230 @@ describe("Accounts API (/v1/auth/* and /v1/me)", () => {
 		expect(joined).not.toContain(refreshToken);
 		await loggedApp.close();
 	});
+
+	it("returns 422 weak_password for new passwords under 10 chars and 400 for invalid shapes", async () => {
+		const shortReg = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: "weak@example.com",
+				password: "short",
+				fullName: "Weak Pw",
+				employeeId: "EMP-601",
+				department: "Engineering",
+			},
+		});
+		expect(shortReg.statusCode).toBe(422);
+		expect(shortReg.json().error.code).toBe("weak_password");
+
+		const longReg = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: "toolong@example.com",
+				password: "a".repeat(129),
+				fullName: "Long Pw",
+				employeeId: "EMP-602",
+				department: "Engineering",
+			},
+		});
+		expect(longReg.statusCode).toBe(400);
+		expect(longReg.json().error.code).toBe("invalid_request");
+
+		const missingReg = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: "missing@example.com",
+				fullName: "Missing Pw",
+				employeeId: "EMP-603",
+				department: "Engineering",
+			},
+		});
+		expect(missingReg.statusCode).toBe(400);
+		expect(missingReg.json().error.code).toBe("invalid_request");
+
+		const wrongTypeReg = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: "wrongtype@example.com",
+				password: 1234567890,
+				fullName: "Wrong Type",
+				employeeId: "EMP-604",
+				department: "Engineering",
+			},
+		});
+		expect(wrongTypeReg.statusCode).toBe(400);
+		expect(wrongTypeReg.json().error.code).toBe("invalid_request");
+
+		const reg = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: "pwcheck@example.com",
+				password,
+				fullName: "Pw Check",
+				employeeId: "EMP-605",
+				department: "Engineering",
+			},
+		});
+		expect(reg.statusCode).toBe(201);
+		const { accessToken } = reg.json() as { accessToken: string };
+
+		const shortChange = await app.inject({
+			method: "POST",
+			url: "/v1/auth/password",
+			headers: { authorization: `Bearer ${accessToken}` },
+			payload: {
+				currentPassword: password,
+				newPassword: "short",
+			},
+		});
+		expect(shortChange.statusCode).toBe(422);
+		expect(shortChange.json().error.code).toBe("weak_password");
+
+		const shortReset = await app.inject({
+			method: "POST",
+			url: "/v1/auth/password-reset",
+			payload: {
+				email: "pwcheck@example.com",
+				code: "123456",
+				newPassword: "short",
+			},
+		});
+		expect(shortReset.statusCode).toBe(422);
+		expect(shortReset.json().error.code).toBe("weak_password");
+
+		// Login never judges password strength with 422 weak_password
+		const shortLogin = await app.inject({
+			method: "POST",
+			url: "/v1/auth/login",
+			payload: {
+				email: "pwcheck@example.com",
+				password: "short",
+			},
+		});
+		expect(shortLogin.statusCode).toBe(401);
+		expect(shortLogin.json().error.code).toBe("invalid_credentials");
+	});
+
+	it("sets retry-after on 429 from login and password change and clears lockout on reset", async () => {
+		const reg = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: "lockout.user@example.com",
+				password,
+				fullName: "Lockout User",
+				employeeId: "EMP-701",
+				department: "Engineering",
+			},
+		});
+		expect(reg.statusCode).toBe(201);
+		const { user, accessToken } = reg.json() as {
+			user: { id: string };
+			accessToken: string;
+		};
+
+		// 10 failed logins
+		for (let i = 0; i < 10; i++) {
+			const fail = await app.inject({
+				method: "POST",
+				url: "/v1/auth/login",
+				remoteAddress: "10.0.0.42",
+				payload: {
+					email: "lockout.user@example.com",
+					password: "wrong horse battery",
+				},
+			});
+			expect(fail.statusCode).toBe(401);
+		}
+
+		// Advance 60 seconds: oldest failure leaves 15m (900s) window in 840s
+		harness.setNow(new Date(harness.now.getTime() + 60_000));
+		const lockedLogin = await app.inject({
+			method: "POST",
+			url: "/v1/auth/login",
+			remoteAddress: "10.0.0.42",
+			payload: {
+				email: "lockout.user@example.com",
+				password,
+			},
+		});
+		expect(lockedLogin.statusCode).toBe(429);
+		expect(lockedLogin.json().error.code).toBe("rate_limited");
+		expect(lockedLogin.headers["retry-after"]).toBe("840");
+
+		// Password change also hits 429 with retry-after
+		const lockedChange = await app.inject({
+			method: "POST",
+			url: "/v1/auth/password",
+			remoteAddress: "10.0.0.42",
+			headers: { authorization: `Bearer ${accessToken}` },
+			payload: {
+				currentPassword: password,
+				newPassword: "another correct horse",
+			},
+		});
+		expect(lockedChange.statusCode).toBe(429);
+		expect(lockedChange.json().error.code).toBe("rate_limited");
+		expect(lockedChange.headers["retry-after"]).toBe("840");
+
+		// Admin issues password reset; user resets password; sign-in works at once
+		const adminReg = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: "lockout.admin@example.com",
+				password,
+				fullName: "Lockout Admin",
+				employeeId: "EMP-702",
+				department: "Engineering",
+			},
+		});
+		expect(adminReg.statusCode).toBe(201);
+		const adminId = (adminReg.json() as { user: { id: string } }).user.id;
+		await harness.pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [
+			adminId,
+		]);
+		const adminLogin = await app.inject({
+			method: "POST",
+			url: "/v1/auth/login",
+			payload: { email: "lockout.admin@example.com", password },
+		});
+		expect(adminLogin.statusCode).toBe(200);
+		const adminToken = (adminLogin.json() as { accessToken: string })
+			.accessToken;
+
+		const resetIssue = await app.inject({
+			method: "POST",
+			url: `/v1/users/${user.id}/password-reset`,
+			headers: { authorization: `Bearer ${adminToken}` },
+		});
+		expect(resetIssue.statusCode).toBe(201);
+		const { code } = resetIssue.json() as { code: string };
+
+		const newPw = "fresh horse battery staple";
+		const resetRes = await app.inject({
+			method: "POST",
+			url: "/v1/auth/password-reset",
+			payload: {
+				email: "lockout.user@example.com",
+				code,
+				newPassword: newPw,
+			},
+		});
+		expect(resetRes.statusCode).toBe(204);
+
+		const loginAfterReset = await app.inject({
+			method: "POST",
+			url: "/v1/auth/login",
+			payload: {
+				email: "lockout.user@example.com",
+				password: newPw,
+			},
+		});
+		expect(loginAfterReset.statusCode).toBe(200);
+	});
 });
