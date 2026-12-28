@@ -12,7 +12,7 @@ import 'package:meeting_room_booking/core/database/models/booking.dart';
 import '../../helpers/test_helpers.dart';
 
 void main() {
-  final testNow = DateTime(2026, 6, 15, 8, 0);
+  final testNow = siteTime(2026, 6, 15, 8, 0);
 
   late LocalDatabase localDb;
   late FakeApi fakeApi;

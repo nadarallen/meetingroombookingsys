@@ -75,7 +75,7 @@ void main() {
 
   testWidgets('long room name fits 360dp at 200% text', (tester) async {
     useSmallPhone(tester, textScale: 2);
-    await pump(tester, NewBookingPage(clock: () => DateTime(2030, 1, 1, 10)),
+    await pump(tester, NewBookingPage(clock: () => siteTime(2030, 1, 1, 10)),
         database(), _MockSyncManager());
 
     expect(tester.takeException(), isNull);
@@ -88,7 +88,7 @@ void main() {
     await pump(
         tester,
         NewBookingPage(
-            initialRoomId: 'room-2', clock: () => DateTime(2030, 1, 1, 10)),
+            initialRoomId: 'room-2', clock: () => siteTime(2030, 1, 1, 10)),
         database(),
         _MockSyncManager());
 
@@ -110,15 +110,15 @@ void main() {
       (_) async => [
         aBooking(
           roomId: 'room-2',
-          startTime: DateTime(2030, 1, 1, 10),
-          endTime: DateTime(2030, 1, 1, 11),
+          startTime: siteTime(2030, 1, 1, 10),
+          endTime: siteTime(2030, 1, 1, 11),
         ),
       ],
     );
     await pump(
         tester,
         NewBookingPage(
-            initialRoomId: 'room-2', clock: () => DateTime(2030, 1, 1, 10)),
+            initialRoomId: 'room-2', clock: () => siteTime(2030, 1, 1, 10)),
         db,
         _MockSyncManager());
 
@@ -132,7 +132,7 @@ void main() {
     when(() => sync.createBooking(any())).thenAnswer((_) => saving.future);
     await pump(
       tester,
-      NewBookingPage(clock: () => DateTime(2030, 1, 1, 10)),
+      NewBookingPage(clock: () => siteTime(2030, 1, 1, 10)),
       database(),
       sync,
     );
@@ -153,7 +153,7 @@ void main() {
 
   testWidgets('a start that has passed is refused', (tester) async {
     useSmallPhone(tester, height: 1200);
-    var now = DateTime(2030, 1, 1, 9);
+    var now = siteTime(2030, 1, 1, 9);
     var saved = 0;
     await pumpWithProviders(
       tester,
@@ -184,7 +184,7 @@ void main() {
       tester,
       EditBookingPage(
         booking: aBooking(
-          startTime: DateTime(2035, 1, 1, 9),
+          startTime: siteTime(2035, 1, 1, 9),
           status: BookingStatus.cancelled,
         ),
       ),
@@ -205,7 +205,7 @@ void main() {
     await pump(
       tester,
       EditBookingPage(
-        booking: aBooking(startTime: DateTime(2035, 1, 1, 9)),
+        booking: aBooking(startTime: siteTime(2035, 1, 1, 9)),
       ),
       database(),
       sync,
@@ -239,13 +239,13 @@ void main() {
           rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
           booking: aBooking(
             roomId: 'room-1',
-            startTime: DateTime(2026, 6, 15, 10, 0),
-            endTime: DateTime(2026, 6, 15, 11, 0),
+            startTime: siteTime(2026, 6, 15, 10, 0),
+            endTime: siteTime(2026, 6, 15, 11, 0),
             title: 'Old title',
           ),
           submitLabel: 'Save Changes',
           submitIcon: Icons.check,
-          clock: () => DateTime(2026, 6, 15, 8, 0),
+          clock: () => siteTime(2026, 6, 15, 8, 0),
           onSubmit: (_, __, ___, ____, _____) async => submitted++,
         ),
       ),
@@ -278,7 +278,7 @@ void main() {
           rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
           submitLabel: 'Create Booking',
           submitIcon: Icons.check,
-          clock: () => DateTime(2026, 6, 15, 10, 0),
+          clock: () => siteTime(2026, 6, 15, 10, 0),
           onSubmit: (_, __, ___, ____, _____) async {},
         ),
       ),
@@ -311,37 +311,37 @@ void main() {
     test('uses roundUpToQuarter when start and +1h are inside business hours',
         () {
       final result =
-          defaultBookingWindow(DateTime(2026, 6, 15, 10, 5), settings);
-      expect(result.start, DateTime(2026, 6, 15, 10, 15));
-      expect(result.end, DateTime(2026, 6, 15, 11, 15));
+          defaultBookingWindow(siteTime(2026, 6, 15, 10, 5), settings);
+      expect(result.start.toUtc(), siteTime(2026, 6, 15, 10, 15));
+      expect(result.end.toUtc(), siteTime(2026, 6, 15, 11, 15));
     });
 
     test('uses today opening time when before opening', () {
       final result =
-          defaultBookingWindow(DateTime(2026, 6, 15, 6, 10), settings);
-      expect(result.start, DateTime(2026, 6, 15, 8, 0));
-      expect(result.end, DateTime(2026, 6, 15, 9, 0));
+          defaultBookingWindow(siteTime(2026, 6, 15, 6, 10), settings);
+      expect(result.start.toUtc(), siteTime(2026, 6, 15, 8, 0));
+      expect(result.end.toUtc(), siteTime(2026, 6, 15, 9, 0));
     });
 
     test('uses next day opening time when after closing', () {
       final result =
-          defaultBookingWindow(DateTime(2026, 6, 15, 18, 10), settings);
-      expect(result.start, DateTime(2026, 6, 16, 8, 0));
-      expect(result.end, DateTime(2026, 6, 16, 9, 0));
+          defaultBookingWindow(siteTime(2026, 6, 15, 18, 10), settings);
+      expect(result.start.toUtc(), siteTime(2026, 6, 16, 8, 0));
+      expect(result.end.toUtc(), siteTime(2026, 6, 16, 9, 0));
     });
 
     test('uses next day opening time when in last hour before closing', () {
       final result =
-          defaultBookingWindow(DateTime(2026, 6, 15, 17, 10), settings);
-      expect(result.start, DateTime(2026, 6, 16, 8, 0));
-      expect(result.end, DateTime(2026, 6, 16, 9, 0));
+          defaultBookingWindow(siteTime(2026, 6, 15, 17, 10), settings);
+      expect(result.start.toUtc(), siteTime(2026, 6, 16, 8, 0));
+      expect(result.end.toUtc(), siteTime(2026, 6, 16, 9, 0));
     });
 
     test('rolls over month boundary on last day of month', () {
       final result =
-          defaultBookingWindow(DateTime(2026, 1, 31, 18, 10), settings);
-      expect(result.start, DateTime(2026, 2, 1, 8, 0));
-      expect(result.end, DateTime(2026, 2, 1, 9, 0));
+          defaultBookingWindow(siteTime(2026, 1, 31, 18, 10), settings);
+      expect(result.start.toUtc(), siteTime(2026, 2, 1, 8, 0));
+      expect(result.end.toUtc(), siteTime(2026, 2, 1, 9, 0));
     });
 
     test('caps default duration to maxBookingMinutes when under 60', () {
@@ -352,9 +352,9 @@ void main() {
         bookingHorizonDays: 30,
       );
       final result =
-          defaultBookingWindow(DateTime(2026, 6, 15, 6, 10), shortMax);
-      expect(result.start, DateTime(2026, 6, 15, 8, 0));
-      expect(result.end, DateTime(2026, 6, 15, 8, 30));
+          defaultBookingWindow(siteTime(2026, 6, 15, 6, 10), shortMax);
+      expect(result.start.toUtc(), siteTime(2026, 6, 15, 8, 0));
+      expect(result.end.toUtc(), siteTime(2026, 6, 15, 8, 30));
     });
   });
 
@@ -373,7 +373,7 @@ void main() {
           rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
           submitLabel: 'Create Booking',
           submitIcon: Icons.check,
-          clock: () => DateTime(2026, 6, 15, 10, 0),
+          clock: () => siteTime(2026, 6, 15, 10, 0),
           onSubmit: (_, __, ___, ____, _____) async {},
         ),
       ),
@@ -403,7 +403,7 @@ void main() {
           rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
           submitLabel: 'Create Booking',
           submitIcon: Icons.check,
-          clock: () => DateTime(2026, 6, 15, 10, 0),
+          clock: () => siteTime(2026, 6, 15, 10, 0),
           onSubmit: (_, __, ___, ____, _____) async {},
         ),
       ),

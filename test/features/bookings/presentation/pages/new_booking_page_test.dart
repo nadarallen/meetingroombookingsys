@@ -56,13 +56,13 @@ void main() {
 
   testWidgets('initialStart pre-fills start time and ignores null',
       (tester) async {
-    final start = DateTime(2026, 6, 18, 11, 0);
+    final start = siteTime(2026, 6, 18, 11, 0);
     await pumpWithProviders(
       tester,
       NewBookingPage(
         initialRoomId: 'r1',
         initialStart: start,
-        clock: () => DateTime(2026, 6, 15, 9, 0),
+        clock: () => siteTime(2026, 6, 15, 9, 0),
       ),
       authViewModel: authVm,
       localDatabase: localDb,
@@ -90,7 +90,7 @@ void main() {
       Navigator(
         onGenerateRoute: (_) => MaterialPageRoute<void>(
           builder: (_) => NewBookingPage(
-            clock: () => DateTime(2030, 1, 1, 10),
+            clock: () => siteTime(2030, 1, 1, 10),
           ),
         ),
       ),

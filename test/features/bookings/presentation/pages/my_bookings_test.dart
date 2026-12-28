@@ -32,21 +32,21 @@ void main() {
               aBooking(
                   id: 'next',
                   title: longTitle,
-                  startTime: DateTime(2035, 1, 1, 9)),
+                  startTime: siteTime(2035, 1, 1, 9)),
               aBooking(
                   id: 'past',
                   title: 'Old review',
-                  startTime: DateTime(2020, 1, 1, 9)),
+                  startTime: siteTime(2020, 1, 1, 9)),
               aBooking(
                   id: 'gone',
                   title: 'Called off',
                   status: BookingStatus.cancelled,
-                  startTime: DateTime(2035, 2, 1, 9)),
+                  startTime: siteTime(2035, 2, 1, 9)),
               aBooking(
                   id: 'theirs',
                   userId: 'user-2',
                   title: 'Someone else',
-                  startTime: DateTime(2035, 1, 1, 9)),
+                  startTime: siteTime(2035, 1, 1, 9)),
             ]);
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final prefs = await SharedPreferences.getInstance();

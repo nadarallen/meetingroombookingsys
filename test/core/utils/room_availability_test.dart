@@ -3,6 +3,8 @@ import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/core/utils/room_availability.dart';
 
+import '../../helpers/test_helpers.dart';
+
 Booking _booking({
   required DateTime start,
   required DateTime end,
@@ -24,12 +26,12 @@ void main() {
   final settings = AppSettings.defaults(); // 8:00 - 20:00
 
   test('free now until next booking', () {
-    final now = DateTime(2026, 12, 27, 10, 0);
+    final now = siteTime(2026, 12, 27, 10, 0);
     final res = evaluateRoomAvailability(
       bookings: [
         _booking(
-          start: DateTime(2026, 12, 27, 11, 30),
-          end: DateTime(2026, 12, 27, 12, 30),
+          start: siteTime(2026, 12, 27, 11, 30),
+          end: siteTime(2026, 12, 27, 12, 30),
         ),
       ],
       settings: settings,
@@ -37,18 +39,18 @@ void main() {
     );
 
     expect(res.status, RoomAvailabilityStatus.free);
-    expect(res.until, DateTime(2026, 12, 27, 11, 30));
+    expect(res.until?.toUtc(), siteTime(2026, 12, 27, 11, 30));
     expect(res.freeDuration, const Duration(minutes: 90));
     expect(res.isFreeForAtLeast(const Duration(minutes: 30)), isTrue);
   });
 
   test('busy now until booking ends and finds next free slot', () {
-    final now = DateTime(2026, 12, 27, 10, 15);
+    final now = siteTime(2026, 12, 27, 10, 15);
     final res = evaluateRoomAvailability(
       bookings: [
         _booking(
-          start: DateTime(2026, 12, 27, 10, 0),
-          end: DateTime(2026, 12, 27, 11, 0),
+          start: siteTime(2026, 12, 27, 10, 0),
+          end: siteTime(2026, 12, 27, 11, 0),
         ),
       ],
       settings: settings,
@@ -56,8 +58,8 @@ void main() {
     );
 
     expect(res.status, RoomAvailabilityStatus.busy);
-    expect(res.until, DateTime(2026, 12, 27, 11, 0));
-    expect(res.nextFreeStart, DateTime(2026, 12, 27, 11, 0));
+    expect(res.until?.toUtc(), siteTime(2026, 12, 27, 11, 0));
+    expect(res.nextFreeStart?.toUtc(), siteTime(2026, 12, 27, 11, 0));
     expect(res.freeDuration, Duration.zero);
   });
 
@@ -75,12 +77,12 @@ void main() {
   });
 
   test('cancelled bookings are ignored', () {
-    final now = DateTime(2026, 12, 27, 10, 15);
+    final now = siteTime(2026, 12, 27, 10, 15);
     final res = evaluateRoomAvailability(
       bookings: [
         _booking(
-          start: DateTime(2026, 12, 27, 10, 0),
-          end: DateTime(2026, 12, 27, 11, 0),
+          start: siteTime(2026, 12, 27, 10, 0),
+          end: siteTime(2026, 12, 27, 11, 0),
           status: BookingStatus.cancelled,
         ),
       ],

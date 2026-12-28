@@ -16,6 +16,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../helpers/fixtures.dart';
 import '../../../../helpers/pump_app.dart';
+import '../../../../helpers/site_time.dart';
 
 class _MockDb extends Mock implements LocalDatabase {}
 
@@ -117,8 +118,8 @@ void main() {
       tester,
       NewBookingPage(
         initialRoomId: 'r1',
-        initialStart: DateTime(2026, 6, 18, 10, 0),
-        clock: () => DateTime(2026, 6, 15, 9, 0),
+        initialStart: siteTime(2026, 6, 18, 10, 0),
+        clock: () => siteTime(2026, 6, 15, 9, 0),
       ),
       authViewModel: auth,
       localDatabase: db,
@@ -145,13 +146,13 @@ void main() {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
-    final now = DateTime(2026, 6, 15, 11, 0);
+    final now = siteTime(2026, 6, 15, 11, 0);
     final booking = aBooking(
       id: 'b-past',
       roomId: 'r1',
       userId: 'u1',
-      startTime: DateTime(2026, 6, 15, 10, 0),
-      endTime: DateTime(2026, 6, 15, 11, 0),
+      startTime: siteTime(2026, 6, 15, 10, 0),
+      endTime: siteTime(2026, 6, 15, 11, 0),
       status: BookingStatus.confirmed,
     );
     final vm = BookingViewModel(
@@ -196,7 +197,7 @@ void main() {
             rooms: [aRoom(id: 'r1', name: 'Huddle')],
             submitLabel: 'Create Booking',
             submitIcon: Icons.check,
-            clock: () => DateTime(2026, 6, 15, 10, 0),
+            clock: () => siteTime(2026, 6, 15, 10, 0),
             onSubmit: (_, __, ___, ____, _____) async {},
           ),
         ),

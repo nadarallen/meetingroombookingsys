@@ -59,8 +59,8 @@ String formatSiteDayHeading(
   DateTime siteDay,
   DateTime siteNow,
 ) {
-  final today = DateTime(siteNow.year, siteNow.month, siteNow.day);
-  final target = DateTime(siteDay.year, siteDay.month, siteDay.day);
+  final today = DateTime.utc(siteNow.year, siteNow.month, siteNow.day);
+  final target = DateTime.utc(siteDay.year, siteDay.month, siteDay.day);
   final diff = target.difference(today).inDays;
   if (diff == 0) return 'Today';
   if (diff == 1) return 'Tomorrow';
@@ -77,7 +77,7 @@ List<({String heading, List<db.Booking> items})> groupBookingsBySiteDay(
   final groups = <DateTime, List<db.Booking>>{};
   for (final b in bookings) {
     final siteStart = toSiteWallTime(b.startTime, settings);
-    final key = DateTime(siteStart.year, siteStart.month, siteStart.day);
+    final key = DateTime.utc(siteStart.year, siteStart.month, siteStart.day);
     groups.putIfAbsent(key, () => []).add(b);
   }
   return [

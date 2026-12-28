@@ -4,13 +4,15 @@ import 'package:meeting_room_booking/core/database/models/app_settings.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/rooms/presentation/widgets/day_schedule.dart';
 
+import '../../../../helpers/test_helpers.dart';
+
 void main() {
   final settings = AppSettings(
     businessStartHour: 8,
     businessEndHour: 18,
   );
-  final now = DateTime(2026, 12, 27, 10, 5);
-  final today = DateTime(2026, 12, 27);
+  final now = siteTime(2026, 12, 27, 10, 5);
+  final today = DateTime.utc(2026, 12, 27);
 
   group('buildDayScheduleSlots', () {
     test('splits past time at next quarter hour and keeps own booking title',
@@ -21,8 +23,8 @@ void main() {
           roomId: 'r1',
           userId: 'u1',
           title: 'Sprint Sync',
-          startTime: DateTime(2026, 12, 27, 11, 0),
-          endTime: DateTime(2026, 12, 27, 12, 0),
+          startTime: siteTime(2026, 12, 27, 11, 0),
+          endTime: siteTime(2026, 12, 27, 12, 0),
           status: BookingStatus.confirmed,
         ),
         Booking(
@@ -30,8 +32,8 @@ void main() {
           roomId: 'r1',
           userId: 'u2',
           title: 'Secret Meeting',
-          startTime: DateTime(2026, 12, 27, 14, 0),
-          endTime: DateTime(2026, 12, 27, 15, 0),
+          startTime: siteTime(2026, 12, 27, 14, 0),
+          endTime: siteTime(2026, 12, 27, 15, 0),
           status: BookingStatus.confirmed,
         ),
       ];
@@ -48,11 +50,11 @@ void main() {
       // 14:00-15:00 other booked, 15:00-18:00 free
       expect(slots.length, 6);
       expect(slots[0].isPast, isTrue);
-      expect(slots[0].end, DateTime(2026, 12, 27, 10, 15).toUtc());
+      expect(slots[0].end.toUtc(), siteTime(2026, 12, 27, 10, 15));
 
       expect(slots[1].isBooked, isFalse);
       expect(slots[1].isPast, isFalse);
-      expect(slots[1].start, DateTime(2026, 12, 27, 10, 15).toUtc());
+      expect(slots[1].start.toUtc(), siteTime(2026, 12, 27, 10, 15));
 
       expect(slots[2].isBooked, isTrue);
       expect(slots[2].isOwn, isTrue);
@@ -95,7 +97,7 @@ void main() {
       expect(freeButton, findsOneWidget);
       await tester.tap(freeButton);
       expect(tappedDay, today);
-      expect(tappedStart, DateTime(2026, 12, 27, 10, 15).toUtc());
+      expect(tappedStart?.toUtc(), siteTime(2026, 12, 27, 10, 15));
     });
 
     testWidgets('shows Connect to see this day when offline and unsynced',
@@ -122,7 +124,7 @@ void main() {
     testWidgets('splits today at UTC quarter-hour boundary when now is UTC',
         (tester) async {
       final utcNow = DateTime.utc(2026, 12, 27, 4, 40);
-      final siteToday = DateTime(2026, 12, 27);
+      final siteToday = DateTime.utc(2026, 12, 27);
       DateTime? tappedStart;
 
       await tester.pumpWidget(

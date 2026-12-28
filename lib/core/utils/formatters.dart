@@ -53,7 +53,8 @@ String formatPeople(int count) => count == 1 ? '1 person' : '$count people';
 
 /// Rounds up to the next 15-minute step; exact steps are unchanged.
 DateTime roundUpToQuarter(DateTime value) {
-  final floor = DateTime(
+  final ctor = value.isUtc ? DateTime.utc : DateTime.new;
+  final floor = ctor(
     value.year,
     value.month,
     value.day,

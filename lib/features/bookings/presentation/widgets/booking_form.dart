@@ -35,7 +35,7 @@ typedef BookingSubmit = Future<void> Function(
 
   final siteNow = toSiteWall(now);
   final roundedSite = roundUpToQuarter(
-    DateTime(
+    DateTime.utc(
         siteNow.year, siteNow.month, siteNow.day, siteNow.hour, siteNow.minute),
   );
   final todayOpen = fromSiteWall(
@@ -392,7 +392,7 @@ class _BookingFormState extends State<BookingForm> {
     );
     if (picked == null || !mounted) return;
     final rounded = roundUpToQuarter(
-      DateTime(
+      DateTime.utc(
         siteStart.year,
         siteStart.month,
         siteStart.day,
@@ -426,7 +426,7 @@ class _BookingFormState extends State<BookingForm> {
     );
     if (picked == null || !mounted) return;
     final rounded = roundUpToQuarter(
-      DateTime(
+      DateTime.utc(
         siteEnd.year,
         siteEnd.month,
         siteEnd.day,
@@ -487,7 +487,7 @@ class _BookingFormState extends State<BookingForm> {
 
     final now = widget.clock();
     final siteNow = _toSiteWall(now, settings);
-    final todayWall = DateTime(siteNow.year, siteNow.month, siteNow.day);
+    final todayWall = DateTime.utc(siteNow.year, siteNow.month, siteNow.day);
     final horizon = settings.bookingHorizonDays;
     final days = List<DateTime>.generate(
       horizon + 1,

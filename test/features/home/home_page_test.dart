@@ -59,7 +59,7 @@ void main() {
     await tester.pumpWidget(
       wrap(HomePage(
         key: const ValueKey('busy'),
-        clock: () => DateTime(2026, 12, 27, 10, 0),
+        clock: () => siteTime(2026, 12, 27, 10, 0),
       )),
     );
     await tester.pumpAndSettle();
@@ -72,7 +72,7 @@ void main() {
     await tester.pumpWidget(
       wrap(HomePage(
         key: const ValueKey('closed'),
-        clock: () => DateTime(2026, 12, 27, 7, 0),
+        clock: () => siteTime(2026, 12, 27, 7, 0),
       )),
     );
     await tester.pumpAndSettle();
@@ -85,8 +85,8 @@ void main() {
           id: 'b1',
           roomId: 'r1',
           userId: 'other-user',
-          startTime: DateTime(2026, 12, 27, 8, 0),
-          endTime: DateTime(2026, 12, 27, 20, 0),
+          startTime: siteTime(2026, 12, 27, 8, 0),
+          endTime: siteTime(2026, 12, 27, 20, 0),
           status: BookingStatus.confirmed,
         ),
       ],
@@ -94,7 +94,7 @@ void main() {
     await tester.pumpWidget(
       wrap(HomePage(
         key: const ValueKey('busy'),
-        clock: () => DateTime(2026, 12, 27, 10, 0),
+        clock: () => siteTime(2026, 12, 27, 10, 0),
       )),
     );
     await tester.pumpAndSettle();
@@ -109,7 +109,7 @@ void main() {
         Scaffold(
           body: SyncStatusBar(
             isOffline: true,
-            lastSuccessAt: DateTime(2026, 12, 27, 14, 10),
+            lastSuccessAt: siteTime(2026, 12, 27, 14, 10),
           ),
         ),
       ),
@@ -155,7 +155,7 @@ void main() {
 
     await tester.pumpWidget(
       wrap(
-        HomePage(clock: () => DateTime(2026, 12, 27, 10, 0)),
+        HomePage(clock: () => siteTime(2026, 12, 27, 10, 0)),
         mode: ThemeMode.dark,
       ),
     );
@@ -191,7 +191,7 @@ void main() {
     await tester.pumpWidget(
       wrap(HomePage(
         key: const ValueKey('busy'),
-        clock: () => DateTime(2026, 12, 27, 10, 0),
+        clock: () => siteTime(2026, 12, 27, 10, 0),
       )),
     );
     await tester.pumpAndSettle();

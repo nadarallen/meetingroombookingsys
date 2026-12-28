@@ -23,11 +23,11 @@ void main() {
 
   setUp(() async {
     localDb = testLocalDatabase();
-    fakeApi = FakeApi(clock: () => DateTime(2026, 6, 15, 8, 0));
+    fakeApi = FakeApi(clock: () => siteTime(2026, 6, 15, 8, 0));
     syncManager = DatabaseSyncManager(
       localDatabase: localDb,
       remoteApi: fakeApi.createRemoteApi(),
-      clock: () => DateTime(2026, 6, 15, 8, 0),
+      clock: () => siteTime(2026, 6, 15, 8, 0),
     );
     currentUserId = 'user-1';
     viewModel = BookingViewModel(
@@ -251,14 +251,14 @@ void main() {
     test(
         'offline save says it was saved on this device for create, update and cancel',
         () async {
-      final offlineApi = FakeApi(clock: () => DateTime(2026, 6, 15, 8, 0))
+      final offlineApi = FakeApi(clock: () => siteTime(2026, 6, 15, 8, 0))
         ..onRequest = (_) => throw const SocketException('offline');
 
       var offlineCallbackCount = 0;
       final offlineSync = DatabaseSyncManager(
         localDatabase: localDb,
         remoteApi: offlineApi.createRemoteApi(),
-        clock: () => DateTime(2026, 6, 15, 8, 0),
+        clock: () => siteTime(2026, 6, 15, 8, 0),
       );
       final offlineVm = BookingViewModel(
         syncManager: offlineSync,
@@ -306,7 +306,7 @@ void main() {
 
     test('permission-denied on createBooking returns false with error',
         () async {
-      final deniedApi = FakeApi(clock: () => DateTime(2026, 6, 15, 8, 0))
+      final deniedApi = FakeApi(clock: () => siteTime(2026, 6, 15, 8, 0))
         ..onRequest = (_) => http.Response(
               jsonEncode({
                 'error': {
@@ -321,7 +321,7 @@ void main() {
       final deniedSync = DatabaseSyncManager(
         localDatabase: localDb,
         remoteApi: deniedApi.createRemoteApi(),
-        clock: () => DateTime(2026, 6, 15, 8, 0),
+        clock: () => siteTime(2026, 6, 15, 8, 0),
       );
       final deniedVm = BookingViewModel(
         syncManager: deniedSync,
@@ -433,7 +433,7 @@ void main() {
     test(
         'recommendations appear after a confirmed past booking and completed/noShow feed analytics and predictor',
         () async {
-      final pastStart = DateTime(2026, 6, 15, 10, 0);
+      final pastStart = siteTime(2026, 6, 15, 10, 0);
       final pastEnd = pastStart.add(const Duration(hours: 1));
       await viewModel.createBooking(
         roomId: 'room-1',
@@ -464,7 +464,7 @@ void main() {
       expect(util['Boardroom Alpha'], greaterThan(0));
 
       // Create a second past booking in room-2.
-      final past2Start = DateTime(2026, 6, 16, 10, 0);
+      final past2Start = siteTime(2026, 6, 16, 10, 0);
       await viewModel.createBooking(
         roomId: 'room-2',
         start: past2Start,
