@@ -1,15 +1,25 @@
 import '../../../core/database/local_database.dart';
+import '../../../core/database/models/app_settings.dart';
 import '../../../core/database/models/booking.dart';
+import '../../../core/utils/site_time.dart';
 
 class NoShowPredictor {
-  NoShowPredictor({required LocalDatabase localDatabase})
-      : _localDatabase = localDatabase;
+  NoShowPredictor({
+    required LocalDatabase localDatabase,
+    AppSettings? settings,
+    DateTime Function()? clock,
+  })  : _localDatabase = localDatabase,
+        _settings = settings ?? AppSettings.defaults(),
+        _clock = clock ?? DateTime.now;
 
   final LocalDatabase _localDatabase;
+  final AppSettings _settings;
+  final DateTime Function() _clock;
 
   /// Predict the no-show risk for a booking (0-100 scale)
   /// Higher score = higher risk of no-show
-  Future<NoShowRisk> predictRisk(Booking booking) async {
+  Future<NoShowRisk> predictRisk(Booking booking, {DateTime? now}) async {
+    final currentNow = now ?? _clock();
     final user = await _localDatabase.getUserById(booking.userId);
 
     if (user == null) {
@@ -33,7 +43,7 @@ class NoShowPredictor {
     }
 
     // Factor 2: Advance booking time (0-20 points)
-    final advanceHours = booking.startTime.difference(DateTime.now()).inHours;
+    final advanceHours = booking.startTime.difference(currentNow).inHours;
     int advanceScore = 0;
     if (advanceHours > 168) {
       // > 7 days
@@ -53,7 +63,8 @@ class NoShowPredictor {
     totalScore += advanceScore;
 
     // Factor 3: Time of day (0-15 points)
-    final hour = booking.startTime.hour;
+    final siteStart = toSiteWallTime(booking.startTime, _settings);
+    final hour = siteStart.hour;
     int timeScore = 0;
     if (hour >= 9 && hour <= 11) {
       timeScore = 0; // Morning meetings have lower risk
@@ -72,7 +83,7 @@ class NoShowPredictor {
     totalScore += timeScore;
 
     // Factor 4: Day of week (0-15 points)
-    final weekday = booking.startTime.weekday;
+    final weekday = siteStart.weekday;
     int dayScore = 0;
     if (weekday == DateTime.friday) {
       dayScore = 15;
@@ -116,8 +127,7 @@ class NoShowPredictor {
     final bookings = await _localDatabase.getBookings();
 
     final userBookings = bookings
-        .where(
-            (b) => b.userId == userId && b.startTime.isBefore(DateTime.now()))
+        .where((b) => b.userId == userId && b.startTime.isBefore(_clock()))
         .toList();
 
     if (userBookings.isEmpty) return 0.0;

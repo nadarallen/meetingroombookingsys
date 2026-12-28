@@ -1,14 +1,23 @@
 import 'dart:math';
 
 import '../../../core/database/local_database.dart';
+import '../../../core/database/models/app_settings.dart';
 import '../../../core/database/models/booking.dart';
 import '../../../core/database/models/room.dart';
+import '../../../core/utils/site_time.dart';
 
 class AnalyticsService {
-  AnalyticsService({required LocalDatabase localDatabase})
-      : _localDatabase = localDatabase;
+  AnalyticsService({
+    required LocalDatabase localDatabase,
+    AppSettings? settings,
+    DateTime Function()? clock,
+  })  : _localDatabase = localDatabase,
+        _settings = settings ?? AppSettings.defaults(),
+        _clock = clock ?? DateTime.now;
 
   final LocalDatabase _localDatabase;
+  final AppSettings _settings;
+  final DateTime Function() _clock;
 
   /// Calculate room utilization percentage
   Future<Map<String, double>> getRoomUtilization({
@@ -58,14 +67,21 @@ class AnalyticsService {
     final rooms = await _localDatabase.getRooms();
     final bookings = await _localDatabase.getBookings();
 
-    final now = DateTime.now();
-    final next7Days = List.generate(7, (i) => now.add(Duration(days: i)));
+    final now = _clock();
+    final todaySite = siteDate(now, _settings);
+    final next7Days = List.generate(7, (i) => todaySite.add(Duration(days: i)));
 
     final predictions = <DateAvailability>[];
 
     for (final day in next7Days) {
-      final dayStart = DateTime(day.year, day.month, day.day, 0, 0);
-      final dayEnd = DateTime(day.year, day.month, day.day, 23, 59);
+      final dayStart = fromSiteWallTime(
+        DateTime.utc(day.year, day.month, day.day, 0, 0),
+        _settings,
+      );
+      final dayEnd = fromSiteWallTime(
+        DateTime.utc(day.year, day.month, day.day, 23, 59),
+        _settings,
+      );
 
       // Get bookings for this day
       final dayBookings = bookings
@@ -79,8 +95,14 @@ class AnalyticsService {
       // Calculate hourly availability
       final hourlyAvailability = <int, int>{};
       for (int hour = 9; hour < 18; hour++) {
-        final hourStart = DateTime(day.year, day.month, day.day, hour, 0);
-        final hourEnd = DateTime(day.year, day.month, day.day, hour + 1, 0);
+        final hourStart = fromSiteWallTime(
+          DateTime.utc(day.year, day.month, day.day, hour, 0),
+          _settings,
+        );
+        final hourEnd = fromSiteWallTime(
+          DateTime.utc(day.year, day.month, day.day, hour + 1, 0),
+          _settings,
+        );
 
         // Count booked rooms at this hour
         final bookedCount = dayBookings
@@ -114,8 +136,12 @@ class AnalyticsService {
   /// Get peak hours heatmap data
   Future<Map<int, double>> getPeakHoursHeatmap() async {
     final bookings = await _localDatabase.getBookings();
-    final now = DateTime.now();
-    final threeMonthsAgo = DateTime(now.year, now.month - 3, now.day);
+    final now = _clock();
+    final nowWall = toSiteWallTime(now, _settings);
+    final threeMonthsAgo = fromSiteWallTime(
+      DateTime.utc(nowWall.year, nowWall.month - 3, nowWall.day),
+      _settings,
+    );
 
     final hourlyCounts = <int, int>{};
 
@@ -124,7 +150,7 @@ class AnalyticsService {
           booking.startTime.isBefore(now) &&
           (booking.status == BookingStatus.confirmed ||
               booking.status == BookingStatus.completed)) {
-        final hour = booking.startTime.hour;
+        final hour = toSiteWallTime(booking.startTime, _settings).hour;
         hourlyCounts[hour] = (hourlyCounts[hour] ?? 0) + 1;
       }
     }
@@ -142,8 +168,12 @@ class AnalyticsService {
   /// Predict peak usage times with confidence levels
   Future<List<PeakHourPrediction>> predictPeakHours() async {
     final bookings = await _localDatabase.getBookings();
-    final now = DateTime.now();
-    final last30Days = DateTime(now.year, now.month, now.day - 30);
+    final now = _clock();
+    final nowWall = toSiteWallTime(now, _settings);
+    final last30Days = fromSiteWallTime(
+      DateTime.utc(nowWall.year, nowWall.month, nowWall.day - 30),
+      _settings,
+    );
 
     final hourlyCounts = <int, int>{};
 
@@ -153,7 +183,7 @@ class AnalyticsService {
           booking.startTime.isBefore(now) &&
           (booking.status == BookingStatus.confirmed ||
               booking.status == BookingStatus.completed)) {
-        final hour = booking.startTime.hour;
+        final hour = toSiteWallTime(booking.startTime, _settings).hour;
         hourlyCounts[hour] = (hourlyCounts[hour] ?? 0) + 1;
       }
     }
@@ -195,7 +225,7 @@ class AnalyticsService {
 
     final hourlyCounts = <int, int>{};
     for (final booking in dayBookings) {
-      final hour = booking.startTime.hour;
+      final hour = toSiteWallTime(booking.startTime, _settings).hour;
       hourlyCounts[hour] = (hourlyCounts[hour] ?? 0) + 1;
     }
 

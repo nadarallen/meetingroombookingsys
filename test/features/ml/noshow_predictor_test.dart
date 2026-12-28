@@ -3,6 +3,7 @@ import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/ml/services/noshow_predictor.dart';
 
+import '../../helpers/site_time.dart';
 import '../../helpers/test_helpers.dart';
 
 DateTime _nextWeekdayAt({
@@ -11,11 +12,11 @@ DateTime _nextWeekdayAt({
   required int minDaysAhead,
 }) {
   final base = DateTime.now().add(Duration(days: minDaysAhead));
-  var candidate = DateTime(base.year, base.month, base.day, hour, 0);
+  var candidate = DateTime.utc(base.year, base.month, base.day);
   while (candidate.weekday != weekday) {
     candidate = candidate.add(const Duration(days: 1));
   }
-  return candidate;
+  return siteTime(candidate.year, candidate.month, candidate.day, hour, 0);
 }
 
 void main() {
@@ -158,6 +159,25 @@ void main() {
       // 50% no-show rate -> 20 pts + 20 (>7d) = 40
       expect(risk.riskScore, 40);
       expect(risk.factors, contains(contains('50.0%')));
+    });
+
+    test('evaluates hour and weekday in site time regardless of phone timezone',
+        () async {
+      await localDb.upsertUser(anAppUser(id: 'u-site'));
+      // 2026-06-05 is a Friday; 18:00 site time (+05:30) is 12:30 UTC.
+      final start = siteTime(2026, 6, 5, 18, 0);
+      final risk = await predictor.predictRisk(
+        aBooking(
+          id: 'b-site',
+          userId: 'u-site',
+          startTime: start,
+          endTime: start.add(const Duration(hours: 1)),
+        ),
+        now: siteTime(2026, 6, 4, 18, 0),
+      );
+
+      expect(risk.factors, contains('Late day time slot'));
+      expect(risk.factors, contains('Friday booking'));
     });
   });
 }

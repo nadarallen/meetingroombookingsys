@@ -199,4 +199,41 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  testWidgets('last Book button clears FAB when scrolled to end at 200% text',
+      (tester) async {
+    await initDeps();
+    when(() => db.getRooms()).thenAnswer(
+      (_) async => [
+        aRoom(id: 'r1', name: 'Boardroom'),
+        aRoom(id: 'r2', name: 'Focus Room'),
+        aRoom(id: 'r3', name: 'Huddle'),
+      ],
+    );
+
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+
+    await tester.pumpWidget(
+      wrap(HomePage(clock: () => siteTime(2026, 12, 27, 10, 0))),
+    );
+    await tester.pumpAndSettle();
+
+    // Scroll all the way to the bottom so the bottom padding is exercised.
+    await tester.drag(find.byType(ListView), const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -1000));
+    await tester.pumpAndSettle();
+
+    final lastBook = find.text('Book').last;
+    final bookRect = tester.getRect(lastBook);
+    final fabRect = tester.getRect(find.byType(FloatingActionButton));
+    expect(bookRect.overlaps(fabRect), isFalse);
+  });
 }

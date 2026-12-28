@@ -4,6 +4,8 @@ import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/core/database/models/room.dart';
 import 'package:meeting_room_booking/features/ml/services/analytics_service.dart';
 
+import '../../helpers/site_time.dart';
+
 class _FakeLocalDatabase implements LocalDatabase {
   _FakeLocalDatabase({
     required this.rooms,
@@ -96,8 +98,8 @@ void main() {
   test(
       'predictNextWeekAvailability computes 7-day slots, peak hours, and confidence tiers',
       () async {
-    final now = DateTime.now();
-    final todayNoon = DateTime(now.year, now.month, now.day, 10, 0);
+    final fixedNow = siteTime(2026, 6, 15, 9, 0);
+    final todayNoon = siteTime(2026, 6, 15, 10, 0);
     final rooms = [
       Room(
         id: 'r1',
@@ -127,7 +129,7 @@ void main() {
           status: BookingStatus.confirmed,
         );
       }
-      final day = DateTime(now.year, now.month, now.day + 1, 14, 0);
+      final day = siteTime(2026, 6, 16, 14, 0);
       return Booking(
         id: 'b-$i',
         roomId: 'r1',
@@ -140,6 +142,7 @@ void main() {
 
     final service = AnalyticsService(
       localDatabase: _FakeLocalDatabase(rooms: rooms, bookings: bookings),
+      clock: () => fixedNow,
     );
     final prediction = await service.predictNextWeekAvailability();
 
@@ -193,6 +196,28 @@ void main() {
           .confidence,
       0.75,
     );
+
+    // Phone day (2026-06-15 20:00 UTC) differs from site day (2026-06-16 01:30 IST).
+    final crossDayNow = DateTime.utc(2026, 6, 15, 20, 0);
+    final siteDayBookingStart = siteTime(2026, 6, 16, 10, 0);
+    final crossDayPred = await AnalyticsService(
+      localDatabase: _FakeLocalDatabase(
+        rooms: rooms,
+        bookings: [
+          Booking(
+            id: 'cross-1',
+            roomId: 'r1',
+            userId: 'u-1',
+            startTime: siteDayBookingStart,
+            endTime: siteDayBookingStart.add(const Duration(hours: 1)),
+            status: BookingStatus.confirmed,
+          ),
+        ],
+      ),
+      clock: () => crossDayNow,
+    ).predictNextWeekAvailability();
+    expect(crossDayPred.predictions.first.date, DateTime.utc(2026, 6, 16));
+    expect(crossDayPred.predictions.first.hourlyAvailability[10], 0);
   });
 
   test('getPeakHoursHeatmap normalizes counts and returns empty when none',
@@ -204,8 +229,8 @@ void main() {
 
     final now = DateTime.now();
     final recent = now.subtract(const Duration(days: 5));
-    final h10 = DateTime(recent.year, recent.month, recent.day, 10, 0);
-    final h15 = DateTime(recent.year, recent.month, recent.day, 15, 0);
+    final h10 = siteTime(recent.year, recent.month, recent.day, 10, 0);
+    final h15 = siteTime(recent.year, recent.month, recent.day, 15, 0);
     final tooOld = now.subtract(const Duration(days: 120));
 
     final bookings = [
@@ -270,9 +295,9 @@ void main() {
 
     final now = DateTime.now();
     final recent = now.subtract(const Duration(days: 2));
-    final h9 = DateTime(recent.year, recent.month, recent.day, 9, 0);
-    final h13 = DateTime(recent.year, recent.month, recent.day, 13, 0);
-    final h16 = DateTime(recent.year, recent.month, recent.day, 16, 0);
+    final h9 = siteTime(recent.year, recent.month, recent.day, 9, 0);
+    final h13 = siteTime(recent.year, recent.month, recent.day, 13, 0);
+    final h16 = siteTime(recent.year, recent.month, recent.day, 16, 0);
 
     final bookings = <Booking>[
       // 150 bookings at 09:00 -> 5.0/day -> HIGH
@@ -318,5 +343,28 @@ void main() {
     expect(predictions[1].expectedBookings, 2.0);
     expect(predictions[2].confidence, 'LOW');
     expect(predictions[2].expectedBookings, 0.5);
+  });
+
+  test('getPeakHoursHeatmap buckets bookings by site hour', () async {
+    final start = siteTime(2026, 6, 1, 18, 0); // 12:30 UTC
+    final heatmap = await AnalyticsService(
+      localDatabase: _FakeLocalDatabase(
+        rooms: const [],
+        bookings: [
+          Booking(
+            id: 'b-site',
+            roomId: 'r1',
+            userId: 'u1',
+            startTime: start,
+            endTime: start.add(const Duration(hours: 1)),
+            status: BookingStatus.confirmed,
+          ),
+        ],
+      ),
+      clock: () => siteTime(2026, 6, 10, 12, 0),
+    ).getPeakHoursHeatmap();
+
+    expect(heatmap.keys, contains(18));
+    expect(heatmap.keys, isNot(contains(12)));
   });
 }

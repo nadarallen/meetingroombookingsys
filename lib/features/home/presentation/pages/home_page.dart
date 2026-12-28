@@ -212,11 +212,11 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
           return RefreshIndicator(
             onRefresh: pullToRefresh,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 AppSpacing.lg,
                 AppSpacing.lg,
                 AppSpacing.lg,
-                88,
+                96 + MediaQuery.paddingOf(context).bottom,
               ),
               children: [
                 if (isWide)

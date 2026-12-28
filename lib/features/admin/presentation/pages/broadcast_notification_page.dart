@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/local_database.dart';
+import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/app_user.dart';
+import '../../../../core/utils/site_time.dart';
 
 class BroadcastNotificationPage extends StatefulWidget {
   const BroadcastNotificationPage({super.key});
@@ -371,35 +374,47 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
   }
 
   String _formatDateTime(DateTime dateTime) {
-    return '${dateTime.day}/${dateTime.month}/${dateTime.year} at ${dateTime.hour}:${dateTime.minute.toString().padLeft(2, '0')}';
+    final settings = context.read<DatabaseSyncManager?>()?.appSettings ??
+        AppSettings.defaults();
+    return formatBroadcastDateTime(dateTime, settings);
   }
 
   Future<void> _selectScheduledTime() async {
+    final settings = context.read<DatabaseSyncManager?>()?.appSettings ??
+        AppSettings.defaults();
     final now = DateTime.now();
+    final siteNow = toSiteWallTime(now, settings);
+    final initialWall = _scheduledTime != null
+        ? toSiteWallTime(_scheduledTime!, settings)
+        : siteNow;
     final date = await showDatePicker(
       context: context,
-      initialDate: _scheduledTime ?? now,
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 30)),
+      initialDate: initialWall,
+      firstDate: siteNow,
+      lastDate: siteNow.add(const Duration(days: 30)),
     );
 
     if (date != null && mounted) {
       final time = await showTimePicker(
         context: context,
-        initialTime: _scheduledTime != null
-            ? TimeOfDay.fromDateTime(_scheduledTime!)
-            : TimeOfDay.now(),
+        initialTime: TimeOfDay.fromDateTime(initialWall),
       );
 
-      if (time != null) {
-        setState(() {
-          _scheduledTime = DateTime(
-            date.year,
-            date.month,
-            date.day,
-            time.hour,
-            time.minute,
+      if (time != null && mounted) {
+        final picked = fromSiteWallTime(
+          DateTime.utc(date.year, date.month, date.day, time.hour, time.minute),
+          settings,
+        );
+        if (picked.isBefore(now)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Scheduled time must be in the future'),
+            ),
           );
+          return;
+        }
+        setState(() {
+          _scheduledTime = picked;
         });
       }
     }
@@ -455,4 +470,10 @@ class _BroadcastNotificationPageState extends State<BroadcastNotificationPage> {
       }
     }
   }
+}
+
+/// Formats [dateTime] in the site's configured wall-clock time.
+String formatBroadcastDateTime(DateTime dateTime, [AppSettings? settings]) {
+  final wall = toSiteWallTime(dateTime, settings ?? AppSettings.defaults());
+  return '${wall.day}/${wall.month}/${wall.year} at ${wall.hour}:${wall.minute.toString().padLeft(2, '0')}';
 }

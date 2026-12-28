@@ -1,18 +1,31 @@
 import 'dart:math';
 
 import '../../../core/database/local_database.dart';
+import '../../../core/database/models/app_settings.dart';
 import '../../../core/database/models/booking.dart';
 import '../../../core/database/models/room.dart';
+import '../../../core/utils/site_time.dart';
 
 class RecommendationService {
-  RecommendationService({required LocalDatabase localDatabase})
-      : _localDatabase = localDatabase;
+  RecommendationService({
+    required LocalDatabase localDatabase,
+    AppSettings? settings,
+    DateTime Function()? clock,
+  })  : _localDatabase = localDatabase,
+        _settings = settings ?? AppSettings.defaults(),
+        _clock = clock ?? DateTime.now;
 
   final LocalDatabase _localDatabase;
+  final AppSettings _settings;
+  final DateTime Function() _clock;
 
   /// Get top recommended rooms for a user based on their booking history
   /// Returns list of RoomScore objects sorted by score (highest first)
-  Future<List<RoomScore>> getRecommendedRooms(String userId) async {
+  Future<List<RoomScore>> getRecommendedRooms(
+    String userId, {
+    DateTime? now,
+  }) async {
+    final currentNow = now ?? _clock();
     final rooms = await _localDatabase.getRooms();
     final bookings = await _localDatabase.getBookings();
 
@@ -20,7 +33,7 @@ class RecommendationService {
     final userBookings = bookings
         .where((b) =>
             b.userId == userId &&
-            b.startTime.isBefore(DateTime.now()) &&
+            b.startTime.isBefore(currentNow) &&
             (b.status == BookingStatus.confirmed ||
                 b.status == BookingStatus.completed))
         .toList();
@@ -35,7 +48,8 @@ class RecommendationService {
     for (final room in rooms.where((r) => r.isActive)) {
       if (room.latitude == null || room.longitude == null) continue;
 
-      final score = _calculateRoomScore(room, userBookings, bookings);
+      final score =
+          _calculateRoomScore(room, userBookings, bookings, currentNow);
       scores.add(RoomScore(
           room: room, score: score, reasons: _getReasons(room, userBookings)));
     }
@@ -46,7 +60,11 @@ class RecommendationService {
   }
 
   double _calculateRoomScore(
-      Room room, List<Booking> userBookings, List<Booking> allBookings) {
+    Room room,
+    List<Booking> userBookings,
+    List<Booking> allBookings,
+    DateTime now,
+  ) {
     double score = 0.0;
 
     // Factor 1: Historical usage (40% weight)
@@ -59,7 +77,7 @@ class RecommendationService {
 
     // Factor 2: Time-of-day preference (20% weight)
     final preferredHours = _extractPreferredHours(userBookings);
-    final currentHour = DateTime.now().hour;
+    final currentHour = toSiteWallTime(now, _settings).hour;
     final hourMatchScore = preferredHours.contains(currentHour) ? 20 : 0;
     score += hourMatchScore;
 
@@ -88,7 +106,7 @@ class RecommendationService {
     final hourCounts = <int, int>{};
 
     for (final booking in bookings) {
-      final hour = booking.startTime.hour;
+      final hour = toSiteWallTime(booking.startTime, _settings).hour;
       hourCounts[hour] = (hourCounts[hour] ?? 0) + 1;
     }
 

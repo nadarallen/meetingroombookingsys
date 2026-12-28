@@ -3,6 +3,7 @@ import 'package:meeting_room_booking/core/database/local_database.dart';
 import 'package:meeting_room_booking/core/database/models/booking.dart';
 import 'package:meeting_room_booking/features/ml/services/recommendation_service.dart';
 
+import '../../helpers/site_time.dart';
 import '../../helpers/test_helpers.dart';
 
 void main() {
@@ -145,6 +146,55 @@ void main() {
         recommendations.first.reasons,
         contains(contains('You\'ve booked this room 2 times')),
       );
+    });
+
+    test('matches preferred hour in site time regardless of phone timezone',
+        () async {
+      await localDb.upsertRooms([
+        aRoom(
+          id: 'r-evening',
+          name: 'Evening Room',
+          capacity: 6,
+          latitude: 14.6,
+          longitude: 120.98,
+        ),
+        aRoom(
+          id: 'r-morning',
+          name: 'Morning Room',
+          capacity: 6,
+          latitude: 14.6,
+          longitude: 120.98,
+        ),
+      ]);
+
+      final eveningStart = siteTime(2026, 6, 1, 18, 0);
+      final morningStart = siteTime(2026, 6, 2, 10, 0);
+      await localDb.upsertBookings([
+        aBooking(
+          id: 'b-ev',
+          roomId: 'r-evening',
+          userId: 'u-site',
+          startTime: eveningStart,
+          endTime: eveningStart.add(const Duration(minutes: 60)),
+          status: BookingStatus.confirmed,
+        ),
+        aBooking(
+          id: 'b-mo',
+          roomId: 'r-morning',
+          userId: 'u-site',
+          startTime: morningStart,
+          endTime: morningStart.add(const Duration(minutes: 60)),
+          status: BookingStatus.confirmed,
+        ),
+      ]);
+
+      final recs = await service.getRecommendedRooms(
+        'u-site',
+        now: siteTime(2026, 6, 3, 18, 15),
+      );
+
+      expect(recs, hasLength(2));
+      expect(recs.first.room.id, 'r-evening');
     });
   });
 }

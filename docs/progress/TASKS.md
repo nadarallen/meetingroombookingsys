@@ -3,8 +3,8 @@
 _Owner: coordinator. Read this first in every session. Detail goes in linked files, so keep this one short._
 
 ## Handoff
-- **Date:** 2026-12-25.
-- **State:** M6-00 to M6-12 built on `t3/mrbs-m4-m5`.
+- **Date:** 2026-12-28.
+- **State:** M8 final review (`docs/progress/reviews/m8-final.md`) four minor findings fixed (ML site time, broadcast scheduler site time, room edit dialog `mounted` guard, Home 200% text FAB bottom padding).
 - **Review:** `docs/progress/reviews/m6.md` rejected `9924f1f`; client and rules fixes are committed.
 - **Slot integrity:** ADR 0002 accepted by Allen 2026-12-25; rules and client built, B2 and B3 closed pending review.
 - **Second review:** `docs/progress/reviews/m6-slot-integrity.md` and `m6-slot-integrity-security.md`; findings fixed in M6-10. Screen check: `m6-ui.md`, fixed in M6-11. Re-reviews approve; their last findings are fixed in M6-12.

@@ -761,7 +761,7 @@ class _EditRoomDialogState extends State<_EditRoomDialog> {
           : double.tryParse(_longitudeController.text.trim()),
     );
 
-    if (!context.mounted) return;
+    if (!mounted) return;
 
     setState(() {
       _isLoading = false;
