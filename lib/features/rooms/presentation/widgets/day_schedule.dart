@@ -147,9 +147,12 @@ void _addFreeSlots(
 }
 
 DateTime _ceilToQuarterHour(DateTime dt) {
-  final remainder = dt.minute % 15;
-  final base = DateTime(dt.year, dt.month, dt.day, dt.hour, dt.minute);
-  if (remainder == 0 && dt.second == 0 && dt.millisecond == 0) return base;
+  final utc = dt.toUtc();
+  final remainder = utc.minute % 15;
+  final base = DateTime.utc(utc.year, utc.month, utc.day, utc.hour, utc.minute);
+  // Every site offset in use is a multiple of 15 minutes, so UTC quarter-hour
+  // boundaries align with site-local quarter-hour boundaries.
+  if (remainder == 0 && utc.second == 0 && utc.millisecond == 0) return base;
   return base.add(Duration(minutes: 15 - remainder));
 }
 

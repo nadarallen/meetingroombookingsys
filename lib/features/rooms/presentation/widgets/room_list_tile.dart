@@ -39,17 +39,15 @@ class RoomListTile extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final hasImage = room.imageUrl != null && room.imageUrl!.trim().isNotEmpty;
 
-    final dayStart = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      settings.businessStartHour,
+    final dayStart = startOfSiteDay(
+      now,
+      settings,
+      hour: settings.businessStartHour,
     );
-    final dayEnd = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      settings.businessEndHour,
+    final dayEnd = startOfSiteDay(
+      now,
+      settings,
+      hour: settings.businessEndHour,
     );
 
     final activeBookings = bookings.where((b) =>
@@ -125,6 +123,7 @@ class RoomListTile extends StatelessWidget {
                           Flexible(
                             child: Text(
                               statusText,
+                              textAlign: TextAlign.end,
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: statusColor,
                                 fontWeight: FontWeight.w600,

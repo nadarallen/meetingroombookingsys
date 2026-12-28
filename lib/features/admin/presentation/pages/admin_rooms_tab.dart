@@ -447,12 +447,12 @@ class _RoomStatsDialog extends StatelessWidget {
 
     final hourCounts = List.generate(24, (_) => 0);
     for (final booking in roomBookings) {
-      hourCounts[booking.startTime.hour]++;
+      hourCounts[toSiteWallTime(booking.startTime, settings).hour]++;
     }
     final maxCount = hourCounts.reduce((a, b) => a > b ? a : b);
     final peakHour = maxCount > 0 ? hourCounts.indexOf(maxCount) : 9;
 
-    final daysInMonth = now.day;
+    final daysInMonth = wallNow.day;
     final utilizationRate =
         daysInMonth > 0 ? (monthBookings / daysInMonth * 100).round() : 0;
 

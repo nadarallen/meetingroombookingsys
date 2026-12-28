@@ -5,6 +5,7 @@ import '../../../../core/database/database_sync_manager.dart';
 import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/booking.dart' as db;
 import '../../../../core/theme/app_tokens.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
 import '../viewmodels/booking_view_model.dart';
 
@@ -101,7 +102,7 @@ class _CheckInControlState extends State<CheckInControl> {
         rawEnd.isAfter(booking.endTime) ? booking.endTime : rawEnd;
 
     if (now.isBefore(windowStart)) {
-      final opensAt = TimeOfDay.fromDateTime(windowStart).format(context);
+      final opensAt = formatTime(context, windowStart, settings: settings);
       return Text(
         'Check-in opens at $opensAt',
         style: theme.textTheme.bodySmall?.copyWith(

@@ -24,7 +24,9 @@ import '../widgets/room_list_tile.dart';
 import 'room_detail_page.dart';
 
 class RoomListPage extends StatelessWidget {
-  const RoomListPage({super.key});
+  const RoomListPage({super.key, this.clock});
+
+  final DateTime Function()? clock;
 
   @override
   Widget build(BuildContext context) {
@@ -33,14 +35,17 @@ class RoomListPage extends StatelessWidget {
         localDatabase: context.read<LocalDatabase>(),
         syncManager: context.read<DatabaseSyncManager>(),
         storageService: context.read<StorageService>(),
+        clock: clock,
       )..load(),
-      child: const _RoomListView(),
+      child: _RoomListView(clock: clock),
     );
   }
 }
 
 class _RoomListView extends StatefulWidget {
-  const _RoomListView();
+  const _RoomListView({this.clock});
+
+  final DateTime Function()? clock;
 
   @override
   State<_RoomListView> createState() => _RoomListViewState();
@@ -165,6 +170,7 @@ class _RoomListViewState extends State<_RoomListView>
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 840;
           final listPane = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -261,6 +267,7 @@ class _RoomListViewState extends State<_RoomListView>
                     : RoomDetailPage(
                         key: ValueKey(selectedRoom.id),
                         roomId: selectedRoom.id,
+                        clock: widget.clock,
                         embedded: true,
                         onEditRoom: isAdmin
                             ? () => _showEditRoomDialog(context, selectedRoom)

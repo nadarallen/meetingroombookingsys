@@ -38,12 +38,13 @@ class _MockSyncManager extends Mock implements DatabaseSyncManager {
     when(() => appSettings).thenReturn(AppSettings.defaults());
     when(() => appSettingsListenable)
         .thenReturn(ValueNotifier<AppSettings>(AppSettings.defaults()));
+    when(() => lastSuccessfulPullAt).thenReturn(_fixedNow);
   }
 }
 
 class _MockStorage extends Mock implements StorageService {}
 
-final DateTime _fixedNow = DateTime(2026, 6, 15, 9, 0);
+final DateTime _fixedNow = DateTime.utc(2026, 6, 15, 3, 30);
 
 Future<void> _loadFonts() async {
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
@@ -164,8 +165,8 @@ List<Booking> _sampleBookings() => [
         roomId: 'room-1',
         userId: 'user-1',
         title: 'Q3 Architecture Review',
-        startTime: DateTime(2026, 6, 15, 9, 0),
-        endTime: DateTime(2026, 6, 15, 10, 0),
+        startTime: DateTime.utc(2026, 6, 15, 3, 30),
+        endTime: DateTime.utc(2026, 6, 15, 4, 30),
         status: BookingStatus.confirmed,
         checkedIn: false,
       ),
@@ -174,8 +175,8 @@ List<Booking> _sampleBookings() => [
         roomId: 'room-1',
         userId: 'user-2',
         title: 'Sprint Planning',
-        startTime: DateTime(2026, 6, 15, 13, 0),
-        endTime: DateTime(2026, 6, 15, 14, 30),
+        startTime: DateTime.utc(2026, 6, 15, 7, 30),
+        endTime: DateTime.utc(2026, 6, 15, 9, 0),
         status: BookingStatus.confirmed,
         checkedIn: false,
       ),
@@ -184,8 +185,8 @@ List<Booking> _sampleBookings() => [
         roomId: 'room-2',
         userId: 'user-2',
         title: 'Design Critique',
-        startTime: DateTime(2026, 6, 15, 10, 30),
-        endTime: DateTime(2026, 6, 15, 11, 30),
+        startTime: DateTime.utc(2026, 6, 15, 5, 0),
+        endTime: DateTime.utc(2026, 6, 15, 6, 0),
         status: BookingStatus.confirmed,
         checkedIn: false,
       ),
@@ -194,8 +195,8 @@ List<Booking> _sampleBookings() => [
         roomId: 'room-3',
         userId: 'user-1',
         title: '1:1 Sync',
-        startTime: DateTime(2026, 6, 15, 15, 0),
-        endTime: DateTime(2026, 6, 15, 16, 0),
+        startTime: DateTime.utc(2026, 6, 15, 9, 30),
+        endTime: DateTime.utc(2026, 6, 15, 10, 30),
         status: BookingStatus.confirmed,
         checkedIn: false,
         syncStatus: SyncStatus.pendingUp,
@@ -375,7 +376,7 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
-          home: const RoomListPage(),
+          home: RoomListPage(clock: () => _fixedNow),
         ),
       ),
       authViewModel: auth,
@@ -386,7 +387,14 @@ void main() {
       wrapWithMaterialApp: false,
     );
     await tester.pumpAndSettle();
+    // Wait for the embedded RoomDetailPage's async database read to complete.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
 
+    expect(find.text('Connect to see this day'), findsNothing);
+    expect(find.textContaining('Busy'), findsOneWidget);
     await _capture(tester, key, 'rooms.png');
   });
 
@@ -422,6 +430,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Connect to see this day'), findsNothing);
+    expect(find.textContaining('Q3 Architecture Review'), findsOneWidget);
     await _capture(tester, key, 'room.png');
   });
 
@@ -443,7 +453,7 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
-          home: const RoomListPage(),
+          home: RoomListPage(clock: () => _fixedNow),
         ),
       ),
       authViewModel: auth,
@@ -454,7 +464,16 @@ void main() {
       wrapWithMaterialApp: false,
     );
     await tester.pumpAndSettle();
+    // Select Boardroom so its schedule (with Q3 Architecture Review) is shown.
+    await tester.tap(find.text('Boardroom'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
 
+    expect(find.text('Connect to see this day'), findsNothing);
+    expect(find.textContaining('Q3 Architecture Review'), findsOneWidget);
     await _capture(tester, key, 'room-tablet.png');
   });
 

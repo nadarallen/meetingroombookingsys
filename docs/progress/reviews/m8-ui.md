@@ -39,3 +39,7 @@
 - **G (coordinator):** `HomePage` now shows room location in the second line and only shows `"You book this room often"` when the user has booked the room at least 3 times.
 - **Finding 2 (M8-05):** `tool/readme_screenshots_test.dart` now uses `testWidgetLocalDatabase()` seeded with sample data and `_fixedNow` for Home, Rooms, Room detail, two-pane tablet Rooms, and Admin dashboard, asserting no error text or spinner before capture.
 - **Finding 3 (M8-05):** `HomePage` now uses a compact icon-only `FloatingActionButton` with tooltip and semantic label `"New booking"` when `MediaQuery.textScalerOf(context).scale(1.0) > 1.3`.
+- **Site time (rooms list):** `RoomListTile` now builds `dayStart` and `dayEnd` with `startOfSiteDay`.
+- **Site time (admin rooms):** `AdminRoomsTab._getRoomStats` now uses `toSiteWallTime(booking.startTime, settings).hour` and `wallNow.day`.
+- **Site time (check-in):** `CheckInControl` now formats "Check-in opens at" with `formatTime(..., settings: settings)`.
+- **Rooms list layout:** `RoomListTile` now right-aligns its status text and `RoomListPage` left-aligns `RoomFilterChips`.

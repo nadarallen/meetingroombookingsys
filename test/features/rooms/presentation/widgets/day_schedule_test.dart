@@ -48,11 +48,11 @@ void main() {
       // 14:00-15:00 other booked, 15:00-18:00 free
       expect(slots.length, 6);
       expect(slots[0].isPast, isTrue);
-      expect(slots[0].end, DateTime(2026, 12, 27, 10, 15));
+      expect(slots[0].end, DateTime(2026, 12, 27, 10, 15).toUtc());
 
       expect(slots[1].isBooked, isFalse);
       expect(slots[1].isPast, isFalse);
-      expect(slots[1].start, DateTime(2026, 12, 27, 10, 15));
+      expect(slots[1].start, DateTime(2026, 12, 27, 10, 15).toUtc());
 
       expect(slots[2].isBooked, isTrue);
       expect(slots[2].isOwn, isTrue);
@@ -95,7 +95,7 @@ void main() {
       expect(freeButton, findsOneWidget);
       await tester.tap(freeButton);
       expect(tappedDay, today);
-      expect(tappedStart, DateTime(2026, 12, 27, 10, 15));
+      expect(tappedStart, DateTime(2026, 12, 27, 10, 15).toUtc());
     });
 
     testWidgets('shows Connect to see this day when offline and unsynced',
@@ -117,6 +117,35 @@ void main() {
       );
 
       expect(find.text('Connect to see this day'), findsOneWidget);
+    });
+
+    testWidgets('splits today at UTC quarter-hour boundary when now is UTC',
+        (tester) async {
+      final utcNow = DateTime.utc(2026, 12, 27, 4, 40);
+      final siteToday = DateTime(2026, 12, 27);
+      DateTime? tappedStart;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: DaySchedule(
+                selectedDay: siteToday,
+                onSelectDay: (_) {},
+                bookings: const [],
+                settings: settings,
+                now: utcNow,
+                onBookSlot: (_, start) => tappedStart = start,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final freeButton = find.textContaining('Free,');
+      expect(freeButton, findsOneWidget);
+      await tester.tap(freeButton);
+      expect(tappedStart, DateTime.utc(2026, 12, 27, 4, 45));
     });
   });
 }
