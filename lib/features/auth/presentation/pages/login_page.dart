@@ -141,17 +141,21 @@ class _LoginPageState extends State<LoginPage> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Checkbox(
-                                  value: _rememberMe,
-                                  onChanged: busy
-                                      ? null
-                                      : (value) async {
-                                          if (value == null) return;
-                                          setState(() => _rememberMe = value);
-                                          await context
-                                              .read<AuthViewModel>()
-                                              .setRememberMe(value);
-                                        },
+                                SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: Checkbox(
+                                    value: _rememberMe,
+                                    onChanged: busy
+                                        ? null
+                                        : (value) async {
+                                            if (value == null) return;
+                                            setState(() => _rememberMe = value);
+                                            await context
+                                                .read<AuthViewModel>()
+                                                .setRememberMe(value);
+                                          },
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 const Flexible(child: Text('Remember me')),

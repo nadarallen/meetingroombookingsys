@@ -134,7 +134,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Title (optional)'),
       'Keep my title',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Create Booking'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Create booking'));
     await tester.pumpAndSettle();
 
     expect(find.text('Someone else booked this time first.'), findsOneWidget);
@@ -195,7 +195,7 @@ void main() {
         child: Scaffold(
           body: BookingForm(
             rooms: [aRoom(id: 'r1', name: 'Huddle')],
-            submitLabel: 'Create Booking',
+            submitLabel: 'Create booking',
             submitIcon: Icons.check,
             clock: () => siteTime(2026, 6, 15, 10, 0),
             onSubmit: (_, __, ___, ____, _____) async {},
@@ -207,7 +207,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(FilledButton, 'Create Booking'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Create booking'), findsOneWidget);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
   });

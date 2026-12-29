@@ -372,7 +372,7 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   String _availabilityLabel(BuildContext context) {
-    if (_available == true) return 'Free';
+    if (_available == true) return 'Free at this time';
     final overlapping = _dayBookings.where(
       (b) => b.startTime.isBefore(_end) && b.endTime.isAfter(_start),
     );
@@ -733,7 +733,7 @@ class _BookingFormState extends State<BookingForm> {
                       // Summary line in words
                       Text(
                         '${formatDay(siteStart, now: todayWall)}, '
-                        '${formatTime(context, siteStart)} to ${formatTime(context, siteEnd)}',
+                        '${formatRange(context, siteStart, siteEnd)}',
                         style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: AppSpacing.sm),
@@ -759,6 +759,16 @@ class _BookingFormState extends State<BookingForm> {
                             liveRegion: true,
                             child: Row(
                               children: [
+                                Icon(
+                                  _available!
+                                      ? Icons.check_circle_outline
+                                      : Icons.circle,
+                                  size: 14,
+                                  color: _available!
+                                      ? theme.colorScheme.onSurfaceVariant
+                                      : theme.colorScheme.error,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
                                 Expanded(
                                   child: Text(
                                     _availabilityLabel(context),

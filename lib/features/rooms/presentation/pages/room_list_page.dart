@@ -114,7 +114,7 @@ class _RoomListViewState extends State<_RoomListView>
 
     if (vm.loading || vm.error != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Meeting Rooms')),
+        appBar: AppBar(title: const Text('Meeting rooms')),
         body: vm.loading
             ? const AppLoading(message: 'Loading rooms...')
             : AppError(message: vm.error!, onRetry: vm.refresh),
@@ -123,7 +123,7 @@ class _RoomListViewState extends State<_RoomListView>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Meeting Rooms'),
+        title: const Text('Meeting rooms'),
         actions: [
           if (isAdmin)
             IconButton(
@@ -174,9 +174,9 @@ class _RoomListViewState extends State<_RoomListView>
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
                   AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.md,
+                  AppSpacing.lg,
                   AppSpacing.sm,
                 ),
                 child: TextField(

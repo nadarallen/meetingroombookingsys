@@ -11,7 +11,8 @@ class AppLoading extends StatelessWidget {
     final surface = Theme.of(context).colorScheme.surfaceContainerHighest;
     return Semantics(
       label: message ?? 'Loading',
-      child: Padding(
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

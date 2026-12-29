@@ -73,7 +73,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('11:00 AM to 12:00 PM'), findsOneWidget);
+    expect(find.textContaining('11:00 AM – 12:00 PM'), findsOneWidget);
   });
 
   testWidgets('offline submit shows the saved-on-this-device snackbar',
@@ -107,7 +107,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Title (optional)'),
       'Offline Sync Check',
     );
-    final createButton = find.widgetWithText(FilledButton, 'Create Booking');
+    final createButton = find.widgetWithText(FilledButton, 'Create booking');
     await tester.ensureVisible(createButton);
     await tester.tap(createButton);
     await tester.pump();

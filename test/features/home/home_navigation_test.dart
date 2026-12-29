@@ -86,7 +86,7 @@ void main() {
 
     await tester.tap(destination('Rooms'));
     await tester.pumpAndSettle();
-    expect(find.text('Meeting Rooms'), findsOneWidget);
+    expect(find.text('Meeting rooms'), findsOneWidget);
     expect(find.byType(BackButton), findsOneWidget);
 
     await tester.tap(destination('My bookings'));

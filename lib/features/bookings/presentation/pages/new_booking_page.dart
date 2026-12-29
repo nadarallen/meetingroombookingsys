@@ -59,7 +59,7 @@ class _NewBookingPageState extends State<NewBookingPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New Booking')),
+      appBar: AppBar(title: const Text('New booking')),
       body: _body(context),
     );
   }
@@ -88,7 +88,7 @@ class _NewBookingPageState extends State<NewBookingPage> {
       initialStart: widget.initialStart,
       conflictCount: _conflictCount,
       clock: widget.clock ?? DateTime.now,
-      submitLabel: 'Create Booking',
+      submitLabel: 'Create booking',
       submitIcon: Icons.check,
       onSubmit: (room, start, end, title, notes) async {
         final messenger = ScaffoldMessenger.of(context);

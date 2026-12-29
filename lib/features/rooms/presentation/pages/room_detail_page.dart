@@ -196,7 +196,7 @@ class _RoomDetailPageState extends State<RoomDetailPage>
       body = RefreshIndicator(
         onRefresh: pullToRefresh,
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.md),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             if (hasImage) ...[
               ClipRRect(
@@ -313,7 +313,7 @@ class _RoomDetailPageState extends State<RoomDetailPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_room?.name ?? 'Room'),
+        title: const Text('Room'),
       ),
       body: body,
     );

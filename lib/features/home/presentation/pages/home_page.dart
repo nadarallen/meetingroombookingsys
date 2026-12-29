@@ -215,18 +215,21 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.meeting_room_outlined),
                 title: const Text('See all rooms'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.go('/rooms'),
               ),
               ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.map_outlined),
                 title: const Text('Map'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.go('/rooms/map'),
               ),
               ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.chat_bubble_outline),
                 title: const Text('Assistant'),
                 trailing: const Icon(Icons.chevron_right),
@@ -263,7 +266,7 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: AppSpacing.xl),
+                              const SizedBox(width: 48),
                               Expanded(child: freeNowSection),
                             ],
                           )
@@ -367,7 +370,7 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
                     _bookingSubtitle(booking),
                     style: theme.textTheme.bodyLarge,
                   ),
-                  const SizedBox(height: AppSpacing.xs),
+                  const SizedBox(height: AppSpacing.md),
                   CheckInControl(booking: booking, clock: widget.clock),
                 ],
               ),

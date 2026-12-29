@@ -37,7 +37,7 @@ String formatRange(BuildContext context, DateTime start, DateTime end,
   final endLabel = sameDay
       ? formatTime(context, end, settings: settings)
       : formatDayTime(context, end, settings: settings);
-  return '${formatTime(context, start, settings: settings)} - $endLabel';
+  return '${formatTime(context, start, settings: settings)} – $endLabel';
 }
 
 /// "30 min", "1 h", "1 h 30 min".

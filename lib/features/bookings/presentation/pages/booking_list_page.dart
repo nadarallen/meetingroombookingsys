@@ -572,7 +572,7 @@ class _BookingRow extends StatelessWidget {
                 ),
               ],
               if (isUpcoming(booking, clock())) ...[
-                const SizedBox(height: AppSpacing.xs),
+                const SizedBox(height: AppSpacing.md),
                 CheckInControl(booking: booking, clock: clock),
               ],
             ],

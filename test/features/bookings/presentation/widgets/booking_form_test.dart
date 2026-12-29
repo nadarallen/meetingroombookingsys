@@ -79,7 +79,7 @@ void main() {
         database(), _MockSyncManager());
 
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Create Booking'));
+    await tester.ensureVisible(find.text('Create booking'));
     expect(tester.takeException(), isNull);
   });
 
@@ -139,7 +139,7 @@ void main() {
 
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Title (optional)'), 'Planning');
-    final button = find.widgetWithText(FilledButton, 'Create Booking');
+    final button = find.widgetWithText(FilledButton, 'Create booking');
     await tester.tap(button);
     await tester.tap(button);
     await tester.pump();
@@ -161,7 +161,7 @@ void main() {
         body: BookingForm(
           rooms: [aRoom()],
           clock: () => now,
-          submitLabel: 'Create Booking',
+          submitLabel: 'Create booking',
           submitIcon: Icons.check,
           onSubmit: (room, start, end, title, notes) async => saved++,
         ),
@@ -171,7 +171,7 @@ void main() {
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Title (optional)'), 'Late');
     now = now.add(const Duration(hours: 1));
-    await tester.tap(find.text('Create Booking'));
+    await tester.tap(find.text('Create booking'));
     await tester.pump();
 
     expect(find.text('Start time is in the past.'), findsOneWidget);
@@ -276,7 +276,7 @@ void main() {
       Scaffold(
         body: BookingForm(
           rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
-          submitLabel: 'Create Booking',
+          submitLabel: 'Create booking',
           submitIcon: Icons.check,
           clock: () => siteTime(2026, 6, 15, 10, 0),
           onSubmit: (_, __, ___, ____, _____) async {},
@@ -371,7 +371,7 @@ void main() {
       Scaffold(
         body: BookingForm(
           rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
-          submitLabel: 'Create Booking',
+          submitLabel: 'Create booking',
           submitIcon: Icons.check,
           clock: () => siteTime(2026, 6, 15, 10, 0),
           onSubmit: (_, __, ___, ____, _____) async {},
@@ -381,7 +381,7 @@ void main() {
       sync,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Free'), findsOneWidget);
+    expect(find.text('Free at this time'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(ChoiceChip, '1 h 30'));
     await tester.pumpAndSettle();
@@ -401,7 +401,7 @@ void main() {
       Scaffold(
         body: BookingForm(
           rooms: [aRoom(id: 'room-1', name: 'Boardroom')],
-          submitLabel: 'Create Booking',
+          submitLabel: 'Create booking',
           submitIcon: Icons.check,
           clock: () => siteTime(2026, 6, 15, 10, 0),
           onSubmit: (_, __, ___, ____, _____) async {},

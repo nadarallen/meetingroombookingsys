@@ -113,7 +113,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
 
     if (user == null || !user.isAdmin) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Admin Dashboard')),
+        appBar: AppBar(title: const Text('Admin dashboard')),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -148,7 +148,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
 
     if (width >= 840) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Admin Dashboard')),
+        appBar: AppBar(title: const Text('Admin dashboard')),
         body: Row(
           children: [
             NavigationRail(
@@ -182,7 +182,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Admin Dashboard'),
+        title: const Text('Admin dashboard'),
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
