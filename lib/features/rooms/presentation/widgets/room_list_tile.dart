@@ -4,11 +4,11 @@ import '../../../../core/database/models/app_settings.dart';
 import '../../../../core/database/models/booking.dart';
 import '../../../../core/database/models/room.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/room_availability.dart';
 import '../../../../core/utils/site_time.dart';
 import '../../../../shared/widgets/day_bar.dart';
 import '../../../../shared/widgets/day_bar_geometry.dart';
+import '../../../../shared/widgets/time_format.dart';
 
 /// Compact room row showing name, capacity/location, live availability, and today's [DayBar].
 class RoomListTile extends StatelessWidget {
@@ -68,11 +68,34 @@ class RoomListTile extends StatelessWidget {
     }
 
     final statusText = _statusText(context, availability);
+    final statusIcon = switch (availability.status) {
+      RoomAvailabilityStatus.free => Icons.check_circle_outline,
+      RoomAvailabilityStatus.busy => Icons.circle,
+      RoomAvailabilityStatus.closed => Icons.remove_circle_outline,
+    };
     final statusColor = switch (availability.status) {
       RoomAvailabilityStatus.free => colorScheme.primary,
       RoomAvailabilityStatus.busy => colorScheme.error,
       RoomAvailabilityStatus.closed => colorScheme.onSurfaceVariant,
     };
+    final statusBadge = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(statusIcon, size: 12, color: statusColor),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            statusText,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: statusColor,
+              fontWeight: FontWeight.w600,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
 
     return Material(
       color: selected
@@ -107,32 +130,25 @@ class RoomListTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: AppSpacing.sm,
+                          runSpacing: 2,
+                          children: [
+                            Text(
                               room.name,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Flexible(
-                            child: Text(
-                              statusText,
-                              textAlign: TextAlign.end,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: statusColor,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                            statusBadge,
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -169,17 +185,17 @@ class RoomListTile extends StatelessWidget {
     switch (availability.status) {
       case RoomAvailabilityStatus.free:
         if (untilSite != null) {
-          return 'Free until ${formatTime(context, untilSite)}';
+          return 'Free until ${formatTimeNbsp(context, untilSite)}';
         }
         return 'Free';
       case RoomAvailabilityStatus.busy:
         if (untilSite != null) {
-          return 'Busy until ${formatTime(context, untilSite)}';
+          return 'Busy until ${formatTimeNbsp(context, untilSite)}';
         }
         return 'Busy';
       case RoomAvailabilityStatus.closed:
         if (untilSite != null) {
-          return 'Closed until ${formatTime(context, untilSite)}';
+          return 'Closed until ${formatTimeNbsp(context, untilSite)}';
         }
         return 'Closed';
     }

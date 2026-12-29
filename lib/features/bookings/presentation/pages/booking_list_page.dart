@@ -247,7 +247,12 @@ class _BookingListViewState extends State<_BookingListView>
           tabs: [Tab(text: 'Upcoming'), Tab(text: 'History')],
         ),
       ),
-      body: body,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1040),
+          child: body,
+        ),
+      ),
       floatingActionButton: vm.loading || mine.isEmpty
           ? null
           : FloatingActionButton.extended(

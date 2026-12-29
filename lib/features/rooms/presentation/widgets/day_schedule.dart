@@ -5,6 +5,7 @@ import '../../../../core/database/models/booking.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/site_time.dart';
+import '../../../../shared/widgets/time_format.dart';
 
 /// A single chronological slot in a room's [DaySchedule].
 class ScheduleSlot {
@@ -292,11 +293,13 @@ class _SlotBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final startStr = formatTime(context, toSiteWallTime(slot.start, settings));
-    final endStr = formatTime(context, toSiteWallTime(slot.end, settings));
+    final startStr =
+        formatTimeNbsp(context, toSiteWallTime(slot.start, settings));
+    final endStr = formatTimeNbsp(context, toSiteWallTime(slot.end, settings));
     final minutes = slot.end.difference(slot.start).inMinutes;
     // Scale height gently with duration (quarter-hour steps), minimum 48 dp.
     final height = (minutes / 15 * 16.0).clamp(48.0, 192.0);
+    final freeHeight = (minutes / 15 * 16.0).clamp(48.0, 96.0);
 
     if (slot.isBooked) {
       final bg = slot.isOwn
@@ -381,7 +384,7 @@ class _SlotBlock extends StatelessWidget {
     return OutlinedButton(
       onPressed: onTap,
       style: OutlinedButton.styleFrom(
-        minimumSize: Size(double.infinity, height),
+        minimumSize: Size(double.infinity, freeHeight),
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
@@ -391,7 +394,21 @@ class _SlotBlock extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
         ),
       ),
-      child: Text('Free, $startStr to $endStr'),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text('Free, $startStr to $endStr'),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text(
+            'Book',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

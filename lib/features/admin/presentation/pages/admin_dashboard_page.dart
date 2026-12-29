@@ -166,7 +166,15 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
               ),
             ),
             const VerticalDivider(width: 1),
-            Expanded(child: children[_tabController.index]),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: children[_tabController.index],
+                ),
+              ),
+            ),
           ],
         ),
       );
@@ -178,6 +186,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: _tabLabels.map((label) => Tab(text: label)).toList(),
         ),
       ),

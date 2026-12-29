@@ -17,8 +17,10 @@ import '../../../../core/theme/theme_notifier.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/room_availability.dart';
 import '../../../../core/utils/site_time.dart';
+import '../../../../shared/widgets/app_loading.dart';
 import '../../../../shared/widgets/day_bar.dart';
 import '../../../../shared/widgets/day_bar_geometry.dart';
+import '../../../../shared/widgets/time_format.dart';
 import '../../../auth/presentation/viewmodels/auth_view_model.dart';
 import '../../../auth/presentation/widgets/sign_out_helper.dart';
 import '../../../bookings/presentation/widgets/check_in_control.dart';
@@ -209,6 +211,30 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
             now,
           );
 
+          final shortcuts = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.meeting_room_outlined),
+                title: const Text('See all rooms'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.go('/rooms'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.map_outlined),
+                title: const Text('Map'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.go('/rooms/map'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.chat_bubble_outline),
+                title: const Text('Assistant'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.go('/chat'),
+              ),
+            ],
+          );
+
           return RefreshIndicator(
             onRefresh: pullToRefresh,
             child: ListView(
@@ -219,38 +245,39 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
                 96 + MediaQuery.paddingOf(context).bottom,
               ),
               children: [
-                if (isWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: nextBookingSection),
-                      const SizedBox(width: AppSpacing.xl),
-                      Expanded(child: freeNowSection),
-                    ],
-                  )
-                else ...[
-                  nextBookingSection,
-                  const SizedBox(height: AppSpacing.xl),
-                  freeNowSection,
-                ],
-                const SizedBox(height: AppSpacing.xl),
-                ListTile(
-                  leading: const Icon(Icons.meeting_room_outlined),
-                  title: const Text('See all rooms'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/rooms'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.map_outlined),
-                  title: const Text('Map'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/rooms/map'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.chat_bubble_outline),
-                  title: const Text('Assistant'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/chat'),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1040),
+                    child: isWide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    nextBookingSection,
+                                    const SizedBox(height: AppSpacing.xl),
+                                    shortcuts,
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xl),
+                              Expanded(child: freeNowSection),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              nextBookingSection,
+                              const SizedBox(height: AppSpacing.xl),
+                              freeNowSection,
+                              const SizedBox(height: AppSpacing.xl),
+                              shortcuts,
+                            ],
+                          ),
+                  ),
                 ),
               ],
             ),
@@ -294,7 +321,7 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
         ),
         const SizedBox(height: AppSpacing.sm),
         if (_loading)
-          const Text('Loading...')
+          const AppLoading()
         else if (booking == null)
           Text(
             'Nothing planned in the next 24 hours.',
@@ -410,7 +437,7 @@ class _HomePageState extends State<HomePage> with SyncRefreshMixin<HomePage> {
 
     Widget content;
     if (_loading || waitingForInitialSync) {
-      content = const Text('Loading...');
+      content = const AppLoading();
     } else if (_rooms.isEmpty) {
       content = Text(
         'No rooms available.',
@@ -595,7 +622,13 @@ class _FreeRoomRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    '${formatPeople(room.capacity)} · ${room.location} · Free until ${formatTime(context, toSiteWallTime(availability.until!, settings))}',
+                    '${formatPeople(room.capacity)} · ${room.location}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    'Free until ${formatTimeNbsp(context, toSiteWallTime(availability.until!, settings))}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

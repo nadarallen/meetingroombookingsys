@@ -548,7 +548,7 @@ class _BookingFormState extends State<BookingForm> {
             padding: const EdgeInsets.all(AppSpacing.lg),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
+                constraints: const BoxConstraints(maxWidth: 560),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -703,12 +703,14 @@ class _BookingFormState extends State<BookingForm> {
                       Text('Length', style: theme.textTheme.titleSmall),
                       const SizedBox(height: AppSpacing.xs),
                       Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
                         children: [
                           for (final minutes in allowedPresets)
                             ChoiceChip(
                               label: Text(_formatDurationLabel(minutes)),
+                              labelPadding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
                               materialTapTargetSize:
                                   MaterialTapTargetSize.padded,
                               selected: durationMinutes == minutes,
@@ -719,6 +721,8 @@ class _BookingFormState extends State<BookingForm> {
                             ),
                           ChoiceChip(
                             label: const Text('Other'),
+                            labelPadding:
+                                const EdgeInsets.symmetric(horizontal: 4),
                             materialTapTargetSize: MaterialTapTargetSize.padded,
                             selected: !isPreset,
                             onSelected: enabled ? (_) => _pickEndTime() : null,
@@ -836,7 +840,7 @@ class _BookingFormState extends State<BookingForm> {
                 AppSpacing.md,
               ),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
+                constraints: const BoxConstraints(maxWidth: 560),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

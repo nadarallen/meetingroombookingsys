@@ -290,6 +290,39 @@ void main() {
     await _capture(tester, key, 'home.png');
   });
 
+  testWidgets('home-tablet.png', (tester) async {
+    _useTabletSurface(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final repo = FakeAuthRepository(initialUser: aUser());
+    final auth = AuthViewModel(repo, prefs)..init();
+    final db = await _seededDb(tester);
+    addTearDown(repo.dispose);
+    addTearDown(auth.dispose);
+
+    final key = GlobalKey();
+    await pumpWithProviders(
+      tester,
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: HomePage(clock: () => _fixedNow),
+        ),
+      ),
+      authViewModel: auth,
+      themeNotifier: ThemeNotifier(prefs)..load(),
+      localDatabase: db,
+      syncManager: _MockSyncManager(),
+      extraProviders: [Provider<StorageService>.value(value: _MockStorage())],
+      wrapWithMaterialApp: false,
+    );
+    await tester.pumpAndSettle();
+
+    await _capture(tester, key, 'home-tablet.png');
+  });
+
   testWidgets('home-dark.png', (tester) async {
     _usePhoneSurface(tester);
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -568,6 +601,41 @@ void main() {
 
     expect(find.text('Check in'), findsOneWidget);
     await _capture(tester, key, 'my-bookings.png');
+  });
+
+  testWidgets('empty-bookings.png', (tester) async {
+    _usePhoneSurface(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final repo = FakeAuthRepository(initialUser: aUser());
+    final auth = AuthViewModel(repo, prefs)..init();
+    final db = _MockLocalDatabase();
+    when(() => db.getRooms()).thenAnswer((_) async => _sampleRooms().cast());
+    when(() => db.getBookings(roomId: any(named: 'roomId')))
+        .thenAnswer((_) async => const []);
+    addTearDown(repo.dispose);
+    addTearDown(auth.dispose);
+
+    final key = GlobalKey();
+    await pumpWithProviders(
+      tester,
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: BookingListPage(clock: () => _fixedNow),
+        ),
+      ),
+      authViewModel: auth,
+      themeNotifier: ThemeNotifier(prefs)..load(),
+      localDatabase: db,
+      syncManager: _MockSyncManager(),
+      wrapWithMaterialApp: false,
+    );
+    await tester.pumpAndSettle();
+
+    await _capture(tester, key, 'empty-bookings.png', expectText: null);
   });
 
   testWidgets('my-bookings-dark.png', (tester) async {
