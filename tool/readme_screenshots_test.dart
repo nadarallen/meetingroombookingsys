@@ -390,7 +390,7 @@ void main() {
     // Scrolled a little, so that the round button covers no other button.
     await tester.drag(
       find.byType(Scrollable).first,
-      const Offset(0, -70),
+      const Offset(0, -95),
       warnIfMissed: false,
     );
     await tester.pumpAndSettle();
