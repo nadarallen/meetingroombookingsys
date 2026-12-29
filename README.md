@@ -40,7 +40,7 @@ On tablets, home uses two columns, and the rooms page shows the list and the sch
 - Sign up, sign in, change the profile, and set a new password with a one-time code from an admin.
 - See which rooms are free now and until when. Search rooms and filter by size.
 - Book, change and cancel. Two bookings can never overlap in a room: the database itself refuses it.
-- Check in when the booking starts. A booking nobody checks in to is released.
+- Check in from 15 minutes before the booking starts. A booking nobody checks in to is released.
 - Use it offline: changes wait in a queue on the phone and are sent when the server can be reached.
 - Light and dark theme, large text, screen reader labels, phone and tablet layouts.
 
@@ -80,11 +80,13 @@ You need Docker, Flutter 3.47.9 and an Android emulator.
 
    ```sh
    cd server
-   export JWT_SECRET="$(openssl rand -hex 32)" POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+   # Only once: make the two secrets. Git ignores this file.
+   printf 'JWT_SECRET=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 16)" > .env
    docker compose up -d --build --wait
+   cd ..
    ```
 
-   The database keeps the password from the first start, so use the same values the next time.
+   Keep `server/.env`: the database remembers the password from the first start.
 
 2. Start the app in the emulator (`10.0.2.2` is your computer as the emulator sees it):
 
@@ -93,7 +95,7 @@ You need Docker, Flutter 3.47.9 and an Android emulator.
    flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
    ```
 
-3. Sign up in the app, then make that account an admin:
+3. Sign up in the app. Then open a second terminal in the project folder and make that account an admin:
 
    ```sh
    cd server && docker compose exec api npm run make-admin -- you@example.com

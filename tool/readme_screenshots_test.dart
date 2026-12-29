@@ -387,6 +387,13 @@ void main() {
       wrapWithMaterialApp: false,
     );
     await tester.pumpAndSettle();
+    // Scrolled a little, so that the round button covers no other button.
+    await tester.drag(
+      find.byType(Scrollable).first,
+      const Offset(0, -70),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
 
     await _capture(tester, key, 'home-large-text.png');
   });
