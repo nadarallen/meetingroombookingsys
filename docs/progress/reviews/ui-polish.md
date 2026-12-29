@@ -18,8 +18,6 @@ Independent review of `lib/` and `test/` for the UI polish pass. Static analysis
 
 ## Second look
 
-Verdict: PASS WITH FIXES
-
 ### Prior findings
 - `lib/shared/widgets/app_loading.dart:13-15`: **Fixed.** `AppLoading` now wraps its `Column` in `SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), ...)`, preventing overflow in height-constrained containers.
 
@@ -32,3 +30,10 @@ Verdict: PASS WITH FIXES
 - **Order of content**: `lib/features/home/presentation/pages/home_page.dart:257-281` orders `nextBookingSection`, `freeNowSection`, `shortcuts` vertically on phones and places `nextBookingSection` + `shortcuts` left / `freeNowSection` right on wide screens.
 - **Contrast**: `lib/core/theme/app_theme.dart:10-40` uses Material 3 `ColorScheme.fromSeed(seedColor: Color(0xFF4F46E5))` for normal/hover/disabled states; `AppStatusColors` in `lib/core/theme/app_tokens.dart` provides >4.5:1 light/dark pairs.
 - **Weak test (`test/features/last_polish_test.dart:159-160`)**: The responsive test for `HomePage`, `LoginPage`, `BookingListPage`, and `AdminDashboardPage` only calls `await tester.pump()` with empty `[]` mocks and asserts `tester.takeException() == null`, so it would still pass if async content failed to render.
+
+## Last look
+
+Verdict: PASS
+
+- **Weak test fixed (`test/features/last_polish_test.dart:109-187`)**: Signs in as admin (`FakeAuthRepository(initialUser: aUser(role: 'admin'))`), mocks one `Room` (`'Boardroom'`) and one `Booking` (`'Design review'`), pumps `1` second, and asserts `find.textContaining(content)` for `HomePage`, `LoginPage`, `BookingListPage`, `AdminDashboardPage`, and `BookingForm` at `360`, `800`, and `1280` px with `2.0x` text scaling.
+- **Rooms page 16 px side margins**: Verified `AppSpacing.lg` (`16` px in `lib/core/theme/app_tokens.dart:8`) on the search field (`lib/features/rooms/presentation/pages/room_list_page.dart:175-181`), filter chips (`lib/features/rooms/presentation/widgets/room_filter_chips.dart:20`), and room rows (`lib/features/rooms/presentation/widgets/room_list_tile.dart:102-105`).
