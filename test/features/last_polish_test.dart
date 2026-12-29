@@ -113,12 +113,27 @@ void main() {
 
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final prefs = await SharedPreferences.getInstance();
-      final repo = FakeAuthRepository(initialUser: aUser());
+      final repo = FakeAuthRepository(initialUser: aUser(role: 'admin'));
       final auth = AuthViewModel(repo, prefs)..init();
       final db = _MockLocalDatabase();
-      when(() => db.getRooms()).thenAnswer((_) async => const []);
+      final room = Room(
+        id: 'r1',
+        name: 'Boardroom',
+        capacity: 4,
+        location: 'Floor 1',
+        isActive: true,
+      );
+      final booking = Booking(
+        id: 'b1',
+        roomId: room.id,
+        userId: aUser().uid,
+        startTime: fixedNow.add(const Duration(hours: 1)),
+        endTime: fixedNow.add(const Duration(hours: 2)),
+        title: 'Design review',
+      );
+      when(() => db.getRooms()).thenAnswer((_) async => [room]);
       when(() => db.getBookings(roomId: any(named: 'roomId')))
-          .thenAnswer((_) async => const <Booking>[]);
+          .thenAnswer((_) async => [booking]);
       final syncManager = _MockSyncManager();
       when(() => syncManager.appSettings).thenReturn(AppSettings.defaults());
       when(() => syncManager.appSettingsListenable)
@@ -126,27 +141,25 @@ void main() {
       addTearDown(repo.dispose);
       addTearDown(auth.dispose);
 
-      for (final page in [
-        HomePage(clock: () => fixedNow),
-        const LoginPage(),
-        BookingListPage(clock: () => fixedNow),
-        AdminDashboardPage(clock: () => fixedNow),
-        Scaffold(
-          body: BookingForm(
-            rooms: [
-              Room(
-                id: 'r1',
-                name: 'Room A',
-                capacity: 4,
-                location: 'Floor 1',
-                isActive: true,
-              ),
-            ],
-            submitLabel: 'Book',
-            submitIcon: Icons.check,
-            clock: () => fixedNow,
-            onSubmit: (_, __, ___, ____, _____) async {},
+      // The text proves that the page's own data is on screen, not a placeholder.
+      for (final (page, content) in <(Widget, String)>[
+        (HomePage(clock: () => fixedNow), 'Design review'),
+        (const LoginPage(), 'Sign in'),
+        (BookingListPage(clock: () => fixedNow), 'Design review'),
+        (AdminDashboardPage(clock: () => fixedNow), 'Boardroom'),
+        (
+          Scaffold(
+            body: BookingForm(
+              rooms: [
+                room,
+              ],
+              submitLabel: 'Book',
+              submitIcon: Icons.check,
+              clock: () => fixedNow,
+              onSubmit: (_, __, ___, ____, _____) async {},
+            ),
           ),
+          'Boardroom'
         ),
       ]) {
         await pumpWithProviders(
@@ -163,7 +176,13 @@ void main() {
           syncManager: syncManager,
         );
         await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
         expect(tester.takeException(), isNull);
+        expect(
+          find.textContaining(content),
+          findsWidgets,
+          reason: '${page.runtimeType} at $width px',
+        );
       }
     });
   }
