@@ -1,6 +1,153 @@
 # Meeting Room Booking System
 
 [![CI](https://github.com/nadarallen/meetingroombookingsys/actions/workflows/ci.yml/badge.svg)](https://github.com/nadarallen/meetingroombookingsys/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Find a free meeting room, book it, and check in. A Flutter app with its own HTTP API (`server/`, Fastify and PostgreSQL).
+The app keeps a local copy, so it opens and takes bookings without a connection and sends them later.
+
+It is a portfolio and learning project that runs on your own computer: nothing is deployed, and no release is published yet.
+
+## The app
+
+| Home | Rooms | Room schedule |
+|---|---|---|
+| <img src="docs/media/home.png" width="220" alt="Home with the next booking, check-in and the rooms that are free now"> | <img src="docs/media/rooms.png" width="220" alt="Room list with search, filters and a bar for each room's day"> | <img src="docs/media/room.png" width="220" alt="Schedule of one room with free and booked times"> |
+
+| Booking form | My bookings | No bookings yet |
+|---|---|---|
+| <img src="docs/media/booking-form.png" width="220" alt="Booking form with date, start time and length"> | <img src="docs/media/my-bookings.png" width="220" alt="My bookings with upcoming bookings and check-in"> | <img src="docs/media/empty-bookings.png" width="220" alt="Empty bookings page with the next step"> |
+
+| Sign in | Admin dashboard | Large text |
+|---|---|---|
+| <img src="docs/media/login.png" width="220" alt="Sign-in page"> | <img src="docs/media/admin-dashboard.png" width="220" alt="Admin dashboard"> | <img src="docs/media/home-large-text.png" width="220" alt="Home with a large system font"> |
+
+| Home, dark | My bookings, dark |
+|---|---|
+| <img src="docs/media/home-dark.png" width="220" alt="Home in the dark theme"> | <img src="docs/media/my-bookings-dark.png" width="220" alt="My bookings in the dark theme"> |
+
+On tablets, home uses two columns, and the rooms page shows the list and the schedule side by side:
+
+<img src="docs/media/home-tablet.png" width="420" alt="Home on a tablet in two columns"> <img src="docs/media/room-tablet.png" width="420" alt="Room list and schedule side by side on a tablet">
+
+*These are the app's own screens drawn with made-up data, not photos of a device. Make them again with
+`flutter test tool/readme_screenshots_test.dart`.*
+
+## What it does
+
+**For everyone**
+
+- Sign up, sign in, change the profile, and set a new password with a one-time code from an admin.
+- See which rooms are free now and until when. Search rooms and filter by size.
+- Book, change and cancel. Two bookings can never overlap in a room: the database itself refuses it.
+- Check in when the booking starts. A booking nobody checks in to is released.
+- Use it offline: changes wait in a queue on the phone and are sent when the server can be reached.
+- Light and dark theme, large text, screen reader labels, phone and tablet layouts.
+
+**For admins**
+
+- Add, change and remove rooms and their equipment.
+- See all bookings, approve them, and look at usage numbers.
+- Give or take the admin role, deactivate accounts, and create password reset codes.
+- Set business hours, longest booking, how far ahead people can book, and how bookings are confirmed.
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI["Flutter pages"] --> VM["View models (Provider)"]
+    VM -->|reads| Local[("SQLite on the phone")]
+    VM --> Sync["Sync and outbox"]
+    Sync --> Local
+    Sync -->|"HTTPS + JWT"| API["Fastify API (server/)"]
+    API --> PG[("PostgreSQL 17")]
+    Job["Job, once a minute"] --> PG
+```
+
+| Part | Built with | Code |
+|---|---|---|
+| App | Flutter 3.47.9, Provider, SQLite | `lib/` |
+| API | Node.js 22, Fastify 5, TypeBox | `server/src/` |
+| Data | PostgreSQL 17 with an exclusion constraint on bookings | `server/migrations/` |
+
+More: [architecture](docs/ARCHITECTURE.md), [API contracts](docs/API_CONTRACTS.md), [guided tour](docs/LEARNING.md), [server](server/README.md), [releasing](docs/RELEASING.md).
+
+## Run it
+
+You need Docker, Flutter 3.47.9 and an Android emulator.
+
+1. Start the server. It listens on `http://127.0.0.1:8080`:
+
+   ```sh
+   cd server
+   export JWT_SECRET="$(openssl rand -hex 32)" POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+   docker compose up -d --build --wait
+   ```
+
+   The database keeps the password from the first start, so use the same values the next time.
+
+2. Start the app in the emulator (`10.0.2.2` is your computer as the emulator sees it):
+
+   ```sh
+   flutter pub get
+   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
+   ```
+
+3. Sign up in the app, then make that account an admin:
+
+   ```sh
+   cd server && docker compose exec api npm run make-admin -- you@example.com
+   ```
+
+Release builds accept only an `https://` address. The map and the assistant need your own keys and stay off without them; see [setup_api_keys.md](setup_api_keys.md).
+
+## Tests
+
+| What | Command |
+|---|---|
+| App: 346 tests | `flutter test` |
+| App against a running server | `MRBS_LIVE_URL=http://127.0.0.1:8080 flutter test test_live/api_contract_test.dart` |
+| Server, with a test database (see below) | `cd server && npm ci && npm run lint && npm run typecheck && npm test` |
+
+[CI](.github/workflows/ci.yml) checks format, analysis, tests, line coverage and a release build of the app, and lint, types, tests and build of the server.
+
+The server's API tests need an empty PostgreSQL 17 database whose address is in `TEST_DATABASE_URL`:
+
+```sh
+docker run -d --rm --name mrbs-test-db -p 127.0.0.1:55432:5432 -e POSTGRES_USER=mrbs -e POSTGRES_PASSWORD=mrbs -e POSTGRES_DB=mrbs_test postgres:17-alpine
+cd server && TEST_DATABASE_URL=postgres://mrbs:mrbs@127.0.0.1:55432/mrbs_test npm test
+docker stop mrbs-test-db
+```
+
+## Security
+
+- Sign-in uses access tokens that last 15 minutes and refresh tokens that change with every use. The refresh token is stored in the app's private storage.
+- The server checks every rule again: roles, business hours, length, how far ahead, and overlaps.
+- Other people see that a room is taken, not the title or the notes of the booking.
+- Values passed with `--dart-define` can be read from an APK, so never put a key in a build you share.
+
+Report problems as described in [SECURITY.md](SECURITY.md).
+
+## Limits
+
+- No email, no push messages and no live updates. Booking reminders are not sent. The admin's broadcast page is a simulation and says so.
+- One site with one time offset for all rooms. A booking can't cross midnight.
+- Not tried on a physical phone. Android is the only platform that is built.
+- Accounts and bookings of the old Firebase version are not moved over.
+- `functions/` and `meetingroombookingsys/` are unused templates from that version.
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+<details>
+<summary><b>Older notes, from before the app had its own server</b> (kept for history; Firebase is no longer used)</summary>
+
+# Meeting Room Booking System
+
+[![CI](https://github.com/nadarallen/meetingroombookingsys/actions/workflows/ci.yml/badge.svg)](https://github.com/nadarallen/meetingroombookingsys/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/nadarallen/meetingroombookingsys)](https://github.com/nadarallen/meetingroombookingsys/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
